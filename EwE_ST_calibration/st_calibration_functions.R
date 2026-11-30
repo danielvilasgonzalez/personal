@@ -4252,12 +4252,12 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
                                         fill = this_color, alpha = 0.25, colour = NA)   # uncertainty of the retained models, in the region colour
       if(nrow(sub_init) > 0)
         pp <- pp + ggplot2::geom_line(data = sub_init, ggplot2::aes(x = year, y = biomass_sum),
-                                      color = "black", linewidth = 1.6, linetype = "22")
+                                      color = "black", linewidth = 2.2, linetype = "22")
       if(nrow(sub_ens) > 0 && member_lines_grey)   # white halo under the mean so it separates from the member lines
-        pp <- pp + ggplot2::geom_line(data = sub_ens, ggplot2::aes(x = year, y = biomass_sum), color = "white", linewidth = 2.8, alpha = 0.9)
+        pp <- pp + ggplot2::geom_line(data = sub_ens, ggplot2::aes(x = year, y = biomass_sum), color = "white", linewidth = 3.6, alpha = 0.9)
       if(nrow(sub_ens) > 0)
         pp <- pp + ggplot2::geom_line(data = sub_ens, ggplot2::aes(x = year, y = biomass_sum),
-                                      color = this_color, linewidth = 1.6)   # ensemble mean: solid, region colour
+                                      color = this_color, linewidth = 2.2)   # ensemble mean: solid, region colour
     } else {
       if(nrow(sub_init) > 0)
         pp <- pp + ggplot2::geom_line(data = sub_init, ggplot2::aes(x = year, y = biomass_sum, linetype = "init"),
@@ -4571,12 +4571,12 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
                                       fill = "black", alpha = 0.20, colour = NA)
     if(nrow(sub_init) > 0)
       pp <- pp + ggplot2::geom_line(data = sub_init, ggplot2::aes(x = year, y = value),
-                                    color = "black", linewidth = 1.6, linetype = "22")
+                                    color = "black", linewidth = 2.2, linetype = "22")
     if(nrow(ens_mean_df) > 0 && !is.null(domain_data$grey_cand_df))   # white halo under the mean when member lines are drawn
-      pp <- pp + ggplot2::geom_line(data = ens_mean_df, ggplot2::aes(x = year, y = value), color = "white", linewidth = 2.8, alpha = 0.9)
+      pp <- pp + ggplot2::geom_line(data = ens_mean_df, ggplot2::aes(x = year, y = value), color = "white", linewidth = 3.6, alpha = 0.9)
     if(nrow(ens_mean_df) > 0)   # ensemble mean solid (domain-wide panel has no region colour -> black), same convention as the region panels
       pp <- pp + ggplot2::geom_line(data = ens_mean_df, ggplot2::aes(x = year, y = value),
-                                    color = "black", linewidth = 1.6)
+                                    color = "black", linewidth = 2.2)
   } else {
     if(nrow(sub_init) > 0)
       pp <- pp + ggplot2::geom_line(data = sub_init, ggplot2::aes(x = year, y = value, linetype = "init"),
@@ -10045,13 +10045,13 @@ pdf_device <- function(){
 # Standardized spatial residuals for the maps the GA actually fitted (gag 2-4, gag 5+, red grouper 3-4, red grouper 5+), in ONE 2 x 2 figure with large text.
 # Observed = the combined GFISHER raster of the fitted map; predicted = ensemble mean of the stanzas that make up that map, summed (sum of means = mean of sums).
 # Residual = observed (rescaled to the predicted mean) - predicted, divided by its SD: blue = predicted below observed, red = predicted above observed.
-plot_spatial_residuals_fitted_maps <- function(raster_dir, ga_runs, keep_fitness_quantile = 0.8,
+plot_spatial_residuals_fitted_maps <- function(raster_dir, ga_runs, keep_fitness_quantile = 0.8, sdm_dir = NULL,
                                                land_mask = NULL, lon_breaks = NULL, lat_breaks = NULL,
-                                               maps = list(list(label = "Gag 2-4",          raster = "gag-2-4_",           stanzas = c("gag 2", "gag 3", "gag 4")),
-                                                           list(label = "Gag 5+",           raster = "gag-5-_",            stanzas = "gag 5+"),
-                                                           list(label = "Red grouper 3-4",  raster = "red-grouper-3-4_",   stanzas = c("red grouper 3", "red grouper 4")),
-                                                           list(label = "Red grouper 5+",   raster = "red-grouper-5-_",    stanzas = "red grouper 5+")),
-                                               max_folders = 400, base_size = 18, title_size = 24, barheight = 4.2, barwidth = 0.75,
+                                               maps = list(list(label = "Gag 2-4",          raster = "gag-2-4_",   sdm = "_est_mod6-7-8_",  stanzas = c("gag 2", "gag 3", "gag 4")),
+                                                           list(label = "Gag 5+",           raster = "gag-5-_",    sdm = "_est_mod9_",      stanzas = "gag 5+"),
+                                                           list(label = "Red grouper 3-4",  raster = "red-grouper-3-4_", sdm = "_est_mod13-14_", stanzas = c("red grouper 3", "red grouper 4")),
+                                                           list(label = "Red grouper 5+",   raster = "red-grouper-5-_",  sdm = "_est_mod15_",    stanzas = "red grouper 5+")),
+                                               max_folders = 400, by_stanza = FALSE, base_size = 18, title_size = 24, barheight = 4.2, barwidth = 0.75,
                                                plots_dir = "plots", png_file = "residuals_fitted_maps_gag_red_grouper.png",
                                                ncol = 2, width = 11.5, height = 11.5, dpi = 300){
   valid <- ga_runs[ga_runs$exists, , drop = FALSE]
@@ -10059,26 +10059,36 @@ plot_spatial_residuals_fitted_maps <- function(raster_dir, ga_runs, keep_fitness
   valid <- valid[valid$run_folder %in% sel$run_folder, , drop = FALSE]
   dirs <- valid$run_dir[seq_len(min(nrow(valid), max_folders))]
   message("plot_spatial_residuals_fitted_maps(): ensemble of ", length(dirs), " model(s)")
+  # observed maps = the sdmTMB estimate maps the GA was fitted to (sdm_dir; pooled stanzas such as gag 2-4 exist only there);
+  # without sdm_dir the per-stanza observed rasters in raster_dir are used (pooled stanzas are then skipped)
   rfiles <- list.files(raster_dir, pattern = "\\.asc$", full.names = TRUE)
+  sfiles <- if(!is.null(sdm_dir) && dir.exists(sdm_dir)) list.files(sdm_dir, pattern = "_est_.*\\.asc$", full.names = TRUE) else character(0)
   panels <- list(); stats_out <- list()
   for(mp in maps){
-    rf <- rfiles[grepl(mp$raster, basename(rfiles), fixed = TRUE)]
-    if(length(rf) == 0){ message("  [skip] no observed raster matching '", mp$raster, "' in ", raster_dir); next }
-    pred <- NULL
+    rf <- if(length(sfiles) > 0 && !is.null(mp$sdm)) sfiles[grepl(mp$sdm, basename(sfiles), fixed = TRUE)] else rfiles[grepl(mp$raster, basename(rfiles), fixed = TRUE)]
+    if(length(rf) == 0){ message("  [skip] no observed raster for '", mp$label, "' (looked for '", if(length(sfiles) > 0) mp$sdm else mp$raster, "')"); next }
+    preds <- list()
     for(st in mp$stanzas){
       tok <- tryCatch(detect_map_group_tokens(dirs, "Biomass", species_patterns = st), error = function(e) NULL)
-      if(is.null(tok) || nrow(tok) == 0){ pred <- NULL; message("  [skip] ", mp$label, ": no map token for '", st, "'"); break }
+      if(is.null(tok) || nrow(tok) == 0){ preds <- NULL; message("  [skip] ", mp$label, ": no map token for '", st, "'"); break }
       ex <- tok[tolower(tok$display) == st, , drop = FALSE]; tk <- if(nrow(ex) == 1) ex$token[1] else tok$token[1]
       ps <- compute_ensemble_map_stats(dirs, "Biomass", tk)
-      d <- as.data.frame(ps$agg[, list(row, col, lat, lon, value = mean_val)])
-      pred <- if(is.null(pred)) d else { m <- merge(pred, d[, c("row", "col", "value")], by = c("row", "col"), suffixes = c("", "_add")); m$value <- m$value + m$value_add; m$value_add <- NULL; m }
+      preds[[st]] <- as.data.frame(ps$agg[, list(row, col, lat, lon, value = mean_val)])
     }
-    if(is.null(pred)) next
-    res <- compute_spatial_residuals(read_esri_ascii(rf[1]), pred)
-    stats_out[[mp$label]] <- data.frame(map = mp$label, n_cells = nrow(res), mean_std_resid = mean(res$residual_std, na.rm = TRUE),
-                                        share_pred_above_obs = mean(res$residual_std < 0, na.rm = TRUE),
-                                        share_abs_gt2 = mean(abs(res$residual_std) > 2, na.rm = TRUE))
-    panels[[length(panels) + 1]] <- list(label = mp$label, res = res)
+    if(is.null(preds)) next
+    obs_r <- read_esri_ascii(rf[1])
+    # by_stanza = FALSE: one panel per fitted map (predicted = sum of its stanzas, as in the likelihood);
+    # by_stanza = TRUE : one panel per stanza, each stanza's own predicted map against the map it was fitted to
+    #                    (stanzas of a pooled map, e.g. gag 2, 3 and 4, share the same observed map)
+    sets <- if(by_stanza) lapply(names(preds), function(st) list(label = paste0(toupper(substring(st, 1, 1)), substring(st, 2)), pred = preds[[st]])) else
+      list(list(label = mp$label, pred = Reduce(function(x, y){ m <- merge(x, y[, c("row", "col", "value")], by = c("row", "col"), suffixes = c("", "_add")); m$value <- m$value + m$value_add; m$value_add <- NULL; m }, preds)))
+    for(ss in sets){
+      res <- compute_spatial_residuals(obs_r, ss$pred)
+      stats_out[[ss$label]] <- data.frame(map = ss$label, n_cells = nrow(res), mean_std_resid = mean(res$residual_std, na.rm = TRUE),
+                                          share_pred_above_obs = mean(res$residual_std < 0, na.rm = TRUE),
+                                          share_abs_gt2 = mean(abs(res$residual_std) > 2, na.rm = TRUE))
+      panels[[length(panels) + 1]] <- list(label = ss$label, res = res)
+    }
   }
   if(length(panels) == 0) stop("plot_spatial_residuals_fitted_maps(): no map could be built.")
   n <- length(panels); nr <- ceiling(n / ncol); ps <- vector("list", n)
