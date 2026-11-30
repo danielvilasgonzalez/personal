@@ -22,6 +22,7 @@ PARVEC    <- file.path(RUN, "results", "parvec_ga01.csv")           # per-parame
 FUNCTIONS_PATH <- file.path(REPO_DIR, "st_calibration_functions.R")
 DATA_DIR  <- file.path(RUN, "output/gen30_small")                  # the 370 candidate folders
 BASE_RUN  <- file.path(RUN, "output/run_base")                     # baseline model output
+SDM_DIR   <- Sys.getenv("EWE_SDM",  file.path(path.expand("~"), "Documents/GitHub/GFISHER/output/maps/GFISHER/5min/maxn_sdmTMB/mice"))   # sdmTMB maps the GA was fitted to
 MAXN_DIR  <- Sys.getenv("EWE_MAXN", file.path(OLD_BASE, "maxn"))                           # observed gag / red grouper rasters
 PLOTS     <- file.path(RUN, "plots_R")                             # new folder: old figures untouched
 for(d in file.path(PLOTS, c("ts", "spatial", "residuals", "response")))
@@ -366,8 +367,12 @@ print(resid_faceted_older_aic)
 
 # the four maps the GA fitted (gag 2-4, gag 5+, red grouper 3-4, red grouper 5+): one 2 x 2 figure with large text, ensemble mean predictions
 resid_fitted_maps <- plot_spatial_residuals_fitted_maps(
-  raster_dir = MAXN_DIR, ga_runs = ga_runs, keep_fitness_quantile = ENS_PROP, land_mask = land_mask,
+  raster_dir = MAXN_DIR, sdm_dir = SDM_DIR, ga_runs = ga_runs, keep_fitness_quantile = ENS_PROP, land_mask = land_mask,
   lon_breaks = lon_breaks, lat_breaks = lat_breaks, max_folders = N_CAND, plots_dir = file.path(PLOTS, "residuals"))
+resid_fitted_maps_7 <- plot_spatial_residuals_fitted_maps(      # same, one facet per stanza with fitted spatial data (gag 2, 3, 4, 5+; red grouper 3, 4, 5+)
+  raster_dir = MAXN_DIR, sdm_dir = SDM_DIR, ga_runs = ga_runs, keep_fitness_quantile = ENS_PROP, land_mask = land_mask,
+  lon_breaks = lon_breaks, lat_breaks = lat_breaks, max_folders = N_CAND, plots_dir = file.path(PLOTS, "residuals"),
+  by_stanza = TRUE, ncol = 4, width = 20, height = 10.5, base_size = 16, title_size = 22, png_file = "residuals_fitted_maps_by_stanza.png")
 
 ## ---- 6. RESPONSE FUNCTIONS ---------------------------------------------------------------------
 if(EXTRA_PLOTS){
