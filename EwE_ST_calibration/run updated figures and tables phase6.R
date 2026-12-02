@@ -6,13 +6,8 @@
 REPO <- Sys.getenv("EWE_REPO", "~/Documents/GitHub/personal/EwE_ST_calibration")
 STEPS <- c(
   # tables and checks (seconds)
-  "supplement tables and checks phase6.R",          # S0-S6 tables, ensemble and noise, verification_report.txt
-  "cutoff table with baseline check phase6.R",      # ensemble cutoff table (80th percentile justification)
-  "table ensemble structured phase6.R",             # minimal ensemble and noise table
-  "tables manuscript phase6.R",                     # short NLL composition and parameter-type tables
   "tables full coverage phase6.R",                  # Table SA (all 58 series and 11 maps) and Table SB (all 98 parameters)
   # figures (about a minute each)
-  "fig cutoff small phase6.R",                      # small cutoff figure
   "fig response curves all phase6.R",               # response curves of all 24 environmental and red tide functions
   # "fig contribution and parameters phase6.R",    # Figure 2C and 2D (random forest, a few minutes): remove the # to refresh it
   "ga final pop distr red grouper stacked phase6.R",# red grouper stacked distributions (loads its own inputs)

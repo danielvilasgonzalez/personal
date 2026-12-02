@@ -31,7 +31,7 @@ for(d in file.path(PLOTS, c("ts", "spatial", "residuals", "response")))
 ## ---- SETTINGS THAT DEPEND ON THIS RUN ----------------------------------------------------------
 LAST_GEN <- 30      # last generation in ga_results (the old run used 27)
 # ensemble = the final-generation models with NLL at or below the ENS_PROP quantile of the final-generation NLL distribution
-# (0.8 -> 296 of 370 models), equal weights. Every ensemble figure below uses this cut; Fig_S_ensemble_threshold_sensitivity.png shows it does not drive the result.
+# (0.8 -> 296 of 370 models), equal weights. Every ensemble figure below uses this cut (1 = all final-generation models).
 ENS_PROP <- 1       # all 370 final-generation models (was 0.80 = 296)
 
 # FALSE = only the figures used in the manuscript and its supplement. TRUE = also the extra
@@ -301,9 +301,6 @@ region_ts_members <- plot_region_timeseries_grid(
   ens_mode = "quantile", keep_fitness_quantile = ENS_PROP, ribbon_probs = c(0, 1),
   ensemble_max_folders = N_CAND, plots_dir = file.path(PLOTS, "ts"))
 
-## ---- supplement: sensitivity of the ensemble band to the NLL-quantile cut-off ----
-local(source(file.path(REPO_DIR, "fig ensemble threshold sensitivity phase6.R"), local = TRUE))
-
 if(EXTRA_PLOTS){
   gen_summary <- plot_ga_generation_best(
     obs, ga_runs, init_run_dir = BASE_RUN, vars = c("Biomass", "Catch", "F"),
@@ -413,8 +410,7 @@ if(exists("contrib_panels")) local(source(file.path(REPO_DIR, "fig convergence a
 ## ---- 8. rRMSE against the data used for fitting (58 series), choice of the ensemble cut-off, NLL composition table ----
 # Needs sections 3.5 to 3.7 (and 1 / 3.1) of "st results phase6.R" to have been run: they write the csv files read here.
 for(job in list(list(script = "fig rrmse fitted series phase6.R",         need = "Fitted_series_rrmse.csv"),
-                list(script = "fig rrmse reference phase6.R",             need = "Reference_stanza_biomass_rrmse.csv"),
-                list(script = "fig ensemble cutoff assessment phase6.R",  need = "Ensemble_cutoff_assessment.csv"))){
+                list(script = "fig rrmse reference phase6.R",             need = "Reference_stanza_biomass_rrmse.csv")){
   if(file.exists(file.path(PLOTS, "ts", job$need))) local(source(file.path(REPO_DIR, job$script), local = TRUE)) else message("Skipping ", job$script, ": run 'st results phase6.R' first (", job$need, " missing).")
 }
 if(file.exists(file.path(PLOTS, "nll_temporal_by_series.csv"))) local(source(file.path(REPO_DIR, "table nll composition phase6.R"), local = TRUE))

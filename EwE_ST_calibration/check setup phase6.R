@@ -27,8 +27,8 @@ local({
 
   # repo (scripts and masks)
   for(f in c("st_calibration_functions.R", "st calibration run phase6.R", "st results phase6.R", "run all phase6.R",
-             "fig contribution and parameters phase6.R", "fig convergence and contribution phase6.R", "fig ensemble threshold sensitivity phase6.R",
-             "fig rrmse fitted series phase6.R", "fig rrmse reference phase6.R", "fig ensemble cutoff assessment phase6.R", "table nll composition phase6.R",
+             "fig contribution and parameters phase6.R", "fig convergence and contribution phase6.R",
+             "fig rrmse fitted series phase6.R", "fig rrmse reference phase6.R", "table nll composition phase6.R",
              "combined_regions_5min.asc", "combined_regions_5min_attributes.csv", "age0_survey_regions_5min_mod.asc"))
     add("required", file.path(REPO, f), "EWE_REPO", "repo file")
   # run folder
