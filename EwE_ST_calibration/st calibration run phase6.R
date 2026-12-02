@@ -32,7 +32,7 @@ for(d in file.path(PLOTS, c("ts", "spatial", "residuals", "response")))
 LAST_GEN <- 30      # last generation in ga_results (the old run used 27)
 # ensemble = the final-generation models with NLL at or below the ENS_PROP quantile of the final-generation NLL distribution
 # (0.8 -> 296 of 370 models), equal weights. Every ensemble figure below uses this cut; Fig_S_ensemble_threshold_sensitivity.png shows it does not drive the result.
-ENS_PROP <- 0.80
+ENS_PROP <- 1       # all 370 final-generation models (was 0.80 = 296)
 
 # FALSE = only the figures used in the manuscript and its supplement. TRUE = also the extra
 # diagnostics (obs vs predicted for baseline and best, all-models time series, best-vs-mean figure,
@@ -122,17 +122,18 @@ print(table(tested_tbl$type, tested_tbl$status))
 # stacked figure for the slides. Panel counts are read from the summaries (the July run had 34
 # vulnerability and 20 env/red-tide/disp panels; this run has different numbers).
 n_pan <- function(x, default) if(is.data.frame(x) && nrow(x) > 0) nrow(x) else default
+NC_STACK <- 6   # columns of the stacked gag figure (was 5)
 vul_summary2 <- plot_ga_final_pop_distributions(
   gapop_final = gapop_final, gapop_init = gapop_init, ga_runs = ga_runs,
   catalog = catalog, group_names = group_names, species_patterns = "gag", parvec = PARVEC,
-  types = "vul", facet_ncol = 5, base_size = 12, max_title_chars = 7, title_style = "names", title_scale = 0.76, line_scale = 0.5, x_axis_all = TRUE,
+  types = "vul", facet_ncol = NC_STACK, base_size = 12 * 5 / NC_STACK, max_title_chars = 7, title_style = "names", title_scale = 0.76, line_scale = 0.5, x_axis_all = TRUE,
   save_plot = FALSE, plots_dir = file.path(PLOTS, "ts"),
   width = 6 * 3.2, height = ceiling(34 / 6) * 3.2)
 n_vul <- n_pan(vul_summary2, 34)
 envrt_summary2 <- plot_ga_final_pop_distributions(
   gapop_final = gapop_final, gapop_init = gapop_init, ga_runs = ga_runs,
   catalog = catalog, group_names = group_names, species_patterns = "gag", parvec = PARVEC,
-  types = c("env", "redtide", "disp"), facet_ncol = 5, base_size = 12, max_title_chars = 7, title_scale = 0.76, line_scale = 0.5, x_axis_all = TRUE,
+  types = c("env", "redtide", "disp"), facet_ncol = NC_STACK, base_size = 12 * 5 / NC_STACK, max_title_chars = 7, title_scale = 0.76, line_scale = 0.5, x_axis_all = TRUE,
   save_plot = FALSE, plots_dir = file.path(PLOTS, "ts"),
   width = 6 * 3.2, height = ceiling(20 / 6) * 3.2)
 n_env <- n_pan(envrt_summary2, 20)
@@ -140,7 +141,7 @@ message("gag panels: ", n_vul, " vulnerability, ", n_env, " env/red tide/dispers
 
 # ONE grid for all panels (vulnerabilities, then responses), so every panel has the same size.
 # The vulnerability block is padded to full rows before the response panels start.
-pad_to_row <- function(pl, ncol = 5) c(pl, rep(list(patchwork::plot_spacer()), (-length(pl)) %% ncol))
+pad_to_row <- function(pl, ncol = NC_STACK) c(pl, rep(list(patchwork::plot_spacer()), (-length(pl)) %% ncol))
 # key to the lines/bars, placed in the first empty cell of the last row
 key_df <- data.frame(
   y = 4:1,
@@ -157,10 +158,10 @@ legend_panel <- ggplot2::ggplot(key_df) +
 all_panels <- c(pad_to_row(attr(vul_summary2, "panels")), pad_to_row(attr(envrt_summary2, "panels")))
 first_empty <- length(pad_to_row(attr(vul_summary2, "panels"))) + length(attr(envrt_summary2, "panels")) + 1
 if(first_empty <= length(all_panels)) all_panels[[first_empty]] <- legend_panel
-combined_opt2 <- patchwork::wrap_plots(all_panels, ncol = 5, byrow = TRUE)
-# 5 columns, 7 in wide (full page width): axis text ~9 pt, panel titles ~9 pt, key ~10 pt at print size
-ggplot2::ggsave(file.path(PLOTS, "ts/ga_final_pop_distributions_gag_opt2_stacked.png"),
-                plot = combined_opt2, width = 7, height = 9.6, dpi = 300, units = "in")
+combined_opt2 <- patchwork::wrap_plots(all_panels, ncol = NC_STACK, byrow = TRUE)
+# NC_STACK columns, 7 in wide (full page width)
+ggplot2::ggsave(file.path(PLOTS, paste0("ts/ga_final_pop_distributions_gag_opt2_stacked", if(NC_STACK != 5) paste0("_", NC_STACK, "col") else "", ".png")),
+                plot = combined_opt2, width = 7, height = ceiling(length(all_panels) / NC_STACK) * (7 / NC_STACK) * 1.143, dpi = 300, units = "in")
 
 ## ---- 3b. ALL tested parameters (calibrated + not calibrated) for gag and for red grouper -------
 # Same layout as the figure above. Parameters that were tested in the sensitivity analysis but not
@@ -216,6 +217,9 @@ all_tested_figure <- function(patterns, png_name, page_w = 8.27, ratio = 297 / 2
 }
 gag_all_tested    <- all_tested_figure("gag",         "ga_final_pop_distributions_gag_ALL_tested.png")
 redgrp_all_tested <- all_tested_figure("red grouper", "ga_final_pop_distributions_redgrouper_ALL_tested.png")
+# ALL calibrated parameters (vulnerabilities, responses, dispersal, fleet) of every group in ONE figure, same style as the two above
+# (log x for vulnerabilities, compact titles, key panel). species_patterns = NULL = no species filter.
+all_params_fig <- all_tested_figure(NULL, "ga_final_pop_distributions_ALL_parameters_styled.png")
 
 ## ---- 4. OBSERVED vs PREDICTED (baseline = run_base, best fit, ensemble) ------------------------
 if(EXTRA_PLOTS){
@@ -240,7 +244,7 @@ if(EXTRA_PLOTS){
 # gag + red grouper together in one figure (3 columns x 4 rows, gag on top). The y-axis follows the observations (ylim_from_obs = TRUE)
 # because the worst candidates are far off scale; the colour scale is capped at the 95th percentile of the NLL.
 # Files: <Var>_ensemble_facet_<species>_quantile_<all|best80>.png and Biomass_ensemble_facet_gag_and_red_grouper_quantile_<all|best80>_both.png
-for(sel in list(list(q = 1, tag = "_all"), list(q = ENS_PROP, tag = "_best80"))){
+for(sel in list(list(q = 1, tag = "_all"))){   # all final-generation models; the _best80 version is no longer made
   facet_all_models <- plot_ga_ensemble_faceted(
     obs, ga_runs, init_run_dir = BASE_RUN, vars = c("Biomass", "Catch", "F"),
     species_patterns = c("gag", "red grouper"),
@@ -372,7 +376,7 @@ resid_fitted_maps <- plot_spatial_residuals_fitted_maps(
 resid_fitted_maps_7 <- plot_spatial_residuals_fitted_maps(      # same, one facet per stanza with fitted spatial data (gag 2, 3, 4, 5+; red grouper 3, 4, 5+)
   raster_dir = MAXN_DIR, sdm_dir = SDM_DIR, ga_runs = ga_runs, keep_fitness_quantile = ENS_PROP, land_mask = land_mask,
   lon_breaks = lon_breaks, lat_breaks = lat_breaks, max_folders = N_CAND, plots_dir = file.path(PLOTS, "residuals"),
-  by_stanza = TRUE, ncol = 4, width = 20, height = 10.5, base_size = 16, title_size = 22, png_file = "residuals_fitted_maps_by_stanza.png")
+  by_stanza = TRUE, ncol = 4, width = 15, height = 8, base_size = 13, title_size = 17, barheight = 3, barwidth = 0.55, png_file = "residuals_fitted_maps_by_stanza.png")
 
 ## ---- 6. RESPONSE FUNCTIONS ---------------------------------------------------------------------
 if(EXTRA_PLOTS){

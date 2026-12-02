@@ -53,7 +53,51 @@ for (spc in c("Gag", "Red grouper")) {
 oth_b <- sum(O$baseline); oth_s <- SPA$NLL_best - FS                                              # best of the other seven maps by difference
 A[[length(A) + 1]] <- row(2, "Seven other maps combined (best model by difference)", "", dt, NA, oth_b, oth_s, "Spatial NLL", SPA$NLL_baseline, SPA$NLL_best)
 for (i in seq_len(nrow(O))) A[[length(A) + 1]] <- row(3, paste("Map,", O$map[i]), O$map[i], dt, NA, O$baseline[i], NA, "Spatial NLL (seven other maps)", oth_b, NA)
-A <- do.call(rbind, A); write.csv(A, file.path(OUT, "Table_full_NLL_all_components.csv"), row.names = FALSE, na = "")
+A <- do.call(rbind, A)
+# extra columns: NLL per observation and the 80% ensemble (mean NLL of the 296 members, as in the regional age-0 results)
+MS <- read.csv(file.path(PR, "discussion_checks", "06_member_series_nll.csv"), stringsAsFactors = FALSE); MS$Title <- sub("\\|.*", "", MS$series)
+spc_of <- function(t) ifelse(grepl("^GAG_", t), "Gag", ifelse(grepl("^REDGRP_", t), "Red grouper", "Other groups"))
+mm <- setNames(MS$member_mean, MS$Title); msp <- spc_of(MS$Title)
+A$`Baseline NLL per observation` <- NA_real_; A$`Best-model NLL per observation` <- NA_real_; A$`Ensemble members, mean NLL` <- NA_real_; A$`Change in NLL, ensemble members (%)` <- NA_real_
+for (i in seq_len(nrow(A))) { cmp <- A$Component[i]; n <- A$`Observations (n)`[i]; bs <- A$`Baseline NLL`[i]
+  v <- if (cmp %in% names(mm)) mm[[cmp]] else if (grepl("^Temporal NLL", cmp)) sum(mm) else if (A$Level[i] == 2 && any(sapply(c("Gag", "Red grouper", "Other groups"), function(k) startsWith(cmp, k)))) sum(mm[msp == c("Gag", "Red grouper", "Other groups")[sapply(c("Gag", "Red grouper", "Other groups"), function(k) startsWith(cmp, k))]]) else NA_real_
+  if (!is.na(n) && n > 0) { A$`Baseline NLL per observation`[i] <- r1(bs / n); if (!is.na(A$`Best-model NLL`[i])) A$`Best-model NLL per observation`[i] <- r1(A$`Best-model NLL`[i] / n) }
+  if (!is.na(v)) { A$`Ensemble members, mean NLL`[i] <- r1(v); A$`Change in NLL, ensemble members (%)`[i] <- r1(100 * (v - bs) / bs) } }
+# contribution to the fit: decrease in NLL of each row (best minus baseline) in percentage points of the baseline NLL of the FULL objective (same denominator as Fig. 2C and 2D)
+BASE_GR <- TOT$NLL_baseline
+CN <- "Contribution to the fit (points of total decrease)"
+A[[CN]] <- r1(100 * (A$`Best-model NLL` - A$`Baseline NLL`) / BASE_GR)
+A[["Share of the total decrease in NLL (%)"]] <- r1(100 * (A$`Best-model NLL` - A$`Baseline NLL`) / (TOT$NLL_best - TOT$NLL_baseline))   # 100 = the whole decrease; components add up to 100, negative = worsened
+# summary rows by species and data type
+tsr <- A[A$Level == 3 & A$`Share of` == "Temporal NLL" & grepl("^(GAG_|REDGRP_)", A$Component), ]
+tsr$sp <- ifelse(grepl("^GAG_", tsr$Component), "Gag", "Red grouper")
+tsr$dt <- ifelse(tsr$`Data type` == "Relative biomass index", "biomass indices", ifelse(tsr$`Data type` %in% c("Catch", "Relative catch"), "catch (C)", "fishing mortality (F)"))
+S <- list()
+for (sp in c("Gag", "Red grouper")) for (dd in c("biomass indices", "catch (C)", "fishing mortality (F)")) { z <- tsr[tsr$sp == sp & tsr$dt == dd, ]
+  b <- sum(z$`Baseline NLL`); e <- sum(z$`Best-model NLL`)
+  S[[length(S) + 1]] <- data.frame(Level = 2, Component = paste0("Summary: ", sp, " ", dd), Group = "", `Data type` = dd, `Observations (n)` = sum(z$`Observations (n)`), `Baseline NLL` = r1(b), `Baseline share (%)` = NA, `Best-model NLL` = r1(e), `Best-model share (%)` = NA, `Change in NLL (%)` = r1(100 * (e - b) / b), `Share of` = "Summary by species and data type", check.names = FALSE) }
+S <- do.call(rbind, S)
+for (cc in setdiff(names(A), names(S))) S[[cc]] <- NA
+S[[CN]] <- r1(100 * (S$`Best-model NLL` - S$`Baseline NLL`) / BASE_GR)
+S[["Share of the total decrease in NLL (%)"]] <- r1(100 * (S$`Best-model NLL` - S$`Baseline NLL`) / (TOT$NLL_best - TOT$NLL_baseline))
+A <- rbind(A, S[, names(A)])
+# ensemble members (296): mean and range of the contribution, for the rows plotted in Fig. 2C (species x data type) and their parents
+SM <- read.csv(file.path(PR, "discussion_checks", "06_member_series_matrix.csv"), check.names = FALSE, stringsAsFactors = FALSE); SM$member <- NULL
+SMT <- sub("\\|.*", "", names(SM)); MT <- read.csv(file.path(PR, "discussion_checks", "06_member_totals_and_maps.csv"), check.names = FALSE)
+ENS <- "Contribution to the fit, ensemble members: mean (min to max)"; A[[ENS]] <- NA_character_
+fmtr <- function(v) sprintf("%.1f (%.1f to %.1f)", mean(v), min(v), max(v))
+memc <- function(titles) rowSums(SM[, SMT %in% titles, drop = FALSE])
+setens <- function(idx, mem, base) A[[ENS]][idx] <<- fmtr(100 * (mem - base) / BASE_GR)
+for (sp in c("Gag", "Red grouper")) { for (dd in c("biomass indices", "catch (C)", "fishing mortality (F)")) { z <- tsr[tsr$sp == sp & tsr$dt == dd, ]
+    setens(which(A$Component == paste0("Summary: ", sp, " ", dd)), memc(z$Component), sum(z$`Baseline NLL`)) }
+  z <- tsr[tsr$sp == sp, ]; setens(which(A$Component == sp & A$Level == 2), memc(z$Component), sum(z$`Baseline NLL`)) }
+mp <- list(`Gag maps` = c("gag 2-4", "gag 5+"), `Red grouper maps` = c("red grouper 3-4", "red grouper 5+"))
+for (nm in names(mp)) setens(which(A$Component == nm), rowSums(MT[, mp[[nm]]]), A$`Baseline NLL`[A$Component == nm])
+setens(which(A$Component == "Four focal maps (gag and red grouper stanzas)"), rowSums(MT[, unlist(mp)]), A$`Baseline NLL`[A$Component == "Four focal maps (gag and red grouper stanzas)"])
+for (m in unlist(mp)) setens(which(A$Component == paste("Map,", m)), MT[[m]], A$`Baseline NLL`[A$Component == paste("Map,", m)])
+cat("check ensemble contribution (Summary rows):\n"); print(A[grepl("^Summary", A$Component), c("Component", CN, ENS)], row.names = FALSE)
+cat("check: baseline", BASE_GR, " sum of contributions of temporal groups + spatial groups:", sum(A[[CN]][A$Level == 2 & A$`Share of` %in% c("Temporal NLL", "Spatial NLL")], na.rm = TRUE), "\n")
+write.csv(A, file.path(OUT, "Table_full_NLL_all_components.csv"), row.names = FALSE, na = "")
 cat("\nTable A rows:", nrow(A), "\n"); print(head(A[, c(2, 6:11)], 12), row.names = FALSE)
 
 # ======================================== TABLE B ================================================================================================
@@ -77,12 +121,12 @@ lab <- function(p) {
 P$Description <- vapply(P$parameter, lab, "")
 # importance (share of the NLL variation across GA evaluations, grouped random forest) and ensemble-median position come from the contribution-figure files
 IMP <- read.csv(file.path(TS, "Fig_parameter_type_F_all_parameters.csv"), stringsAsFactors = FALSE); P$importance_pct <- IMP$share[match(P$parameter, IMP$par)]
-# ensemble-median position in the search range (296-model ensemble, outer 5%, log scale when the range spans more than a factor of 20), as in the contribution figure
+# ensemble-median position in the search range (all final-generation models, within 1% of a bound, log scale when the range spans more than a factor of 20), as in the contribution figure
 pv  <- read.csv(file.path(RUN, "results", "parvec_ga01.csv"), check.names = FALSE); names(pv)[1] <- "par"
 pop <- read.csv(file.path(RUN, "results", "final_ga_popga01.csv"), check.names = FALSE); rn <- read.csv(file.path(RUN, "results", "final_ga_runs_ga01.csv"))
-N_ENS <- sum(rn$fitness <= quantile(rn$fitness, 0.8)); Xe <- as.matrix(pop[rn$gapop_row[order(rn$fitness)][seq_len(N_ENS)], pv$par]); Lb <- pv$L.bounds; Ub <- pv$U.bounds; lgb <- Ub / Lb > 20
+N_ENS <- sum(rn$fitness <= quantile(rn$fitness, 1)); Xe <- as.matrix(pop[rn$gapop_row[order(rn$fitness)][seq_len(N_ENS)], pv$par]); Lb <- pv$L.bounds; Ub <- pv$U.bounds; lgb <- Ub / Lb > 20
 posb <- sapply(seq_along(pv$par), function(j) if (lgb[j]) (log(Xe[, j]) - log(Lb[j])) / (log(Ub[j]) - log(Lb[j])) else (Xe[, j] - Lb[j]) / (Ub[j] - Lb[j]))
-BD <- data.frame(par = pv$par, median_position = apply(posb, 2, median)); cat("ensemble size", N_ENS, " parameters at a bound:", sum(BD$median_position < 0.05 | BD$median_position > 0.95), "\n")
+BD <- data.frame(par = pv$par, median_position = apply(posb, 2, median)); cat("ensemble size", N_ENS, " parameters at a bound:", sum(BD$median_position < 0.01 | BD$median_position > 0.99), "\n")
 P$median_pos <- 100 * BD$median_position[match(P$parameter, BD$par)]
 # check of the vulnerability direction against the baseline value in the vulnerability matrix (row = prey, column = predator)
 vv <- P[grepl("^vul_", P$parameter), ]; vb <- mapply(function(p) { k <- strsplit(p, "_")[[1]]; vcol(k[3], k[2]) }, vv$parameter)
@@ -93,10 +137,10 @@ rows <- list()
 for (ty in PT$type) {
   s <- PT[PT$type == ty, ]; d <- P[P$type == ty, ]
   rows[[length(rows) + 1]] <- data.frame(`Parameter type` = ty, Parameter = "", Description = paste0("All ", s$n_parameters, " parameters of the type"), Baseline = "", Best = "", `Lower bound` = "", `Upper bound` = "",
-    `Best-model position in range (%)` = "", `Ensemble-median position in range (%)` = "", `At a search bound (ensemble median)` = paste0(s$at_bound, " of ", s$n_parameters), `Importance (%)` = s$importance_share_pct,
-    `Effect of fitting the type on NLL, best model (%)` = s$effect_best_pct, `Effect of fitting the type on NLL, median across models (%)` = s$effect_median_pct, check.names = FALSE)
+    `Best-model position in range (%)` = "", `Median-of-final-population position in range (%)` = "", `At a search bound (median of final population, within 1% of the range)` = paste0(s$at_bound, " of ", s$n_parameters), `Importance (%)` = s$importance_share_pct,
+    `Effect of fitting the type on NLL, best model (%)` = s$effect_best_pct, `Effect of fitting the type on NLL, median across models (%)` = s$effect_median_pct, `Effect, 10th to 90th percentile across models (%)` = paste0(s$effect_q10_pct, " to ", s$effect_q90_pct), check.names = FALSE)
   rows[[length(rows) + 1]] <- data.frame(`Parameter type` = ty, Parameter = d$parameter, Description = d$Description, Baseline = pdfmt(d$baseline), Best = pdfmt(d$best), `Lower bound` = pdfmt(d$lower_bound), `Upper bound` = pdfmt(d$upper_bound),
-    `Best-model position in range (%)` = round(d$position_best_pct, 1), `Ensemble-median position in range (%)` = round(d$median_pos, 1), `At a search bound (ensemble median)` = ifelse(d$median_pos < 5 | d$median_pos > 95, "yes", "no"), `Importance (%)` = round(d$importance_pct, 1), `Effect of fitting the type on NLL, best model (%)` = "", `Effect of fitting the type on NLL, median across models (%)` = "", check.names = FALSE)
+    `Best-model position in range (%)` = round(d$position_best_pct, 1), `Median-of-final-population position in range (%)` = round(d$median_pos, 1), `At a search bound (median of final population, within 1% of the range)` = ifelse(d$median_pos < 1 | d$median_pos > 99, "yes", "no"), `Importance (%)` = round(d$importance_pct, 1), `Effect of fitting the type on NLL, best model (%)` = "", `Effect of fitting the type on NLL, median across models (%)` = "", `Effect, 10th to 90th percentile across models (%)` = "", check.names = FALSE)
 }
 B <- do.call(rbind, rows); write.csv(B, file.path(OUT, "Table_full_parameters_all.csv"), row.names = FALSE)
 cat("Table B rows:", nrow(B), " parameters:", sum(B$Parameter != ""), " at bound (type counts):", sum(PT$at_bound), " importance sum:", round(sum(P$importance_pct), 1), "\n")

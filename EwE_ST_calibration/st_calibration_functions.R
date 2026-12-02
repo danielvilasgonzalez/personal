@@ -3107,7 +3107,7 @@ plot_spatial_residuals <- function(residual_df, title = "", value_col = c("resid
                                    lon_breaks = NULL, lat_breaks = NULL,
                                    inside_legend = FALSE, legend_position = c(0.02, 0.02),
                                    barheight = 2.8, barwidth = 0.45, base_size = 11,
-                                   title_inside = TRUE, fixed_aspect = TRUE){
+                                   title_inside = TRUE, fixed_aspect = TRUE, color_limit = NULL){   # color_limit: symmetric colour range (e.g. 3); larger values are squished to the end colour
   if(!requireNamespace("ggplot2", quietly = TRUE))
     stop("Package 'ggplot2' is required. Install it with install.packages('ggplot2').")
   value_col <- match.arg(value_col)
@@ -3122,7 +3122,7 @@ plot_spatial_residuals <- function(residual_df, title = "", value_col = c("resid
     data_deep <- merged[!is.na(merged$depth) & merged$depth > depth_threshold, , drop = FALSE]
     residual_df <- merged[is.na(merged$depth) | merged$depth <= depth_threshold, , drop = FALSE]
   }
-  lims <- max(abs(residual_df$plot_value), na.rm = TRUE)
+  lims <- if(is.null(color_limit)) max(abs(residual_df$plot_value), na.rm = TRUE) else color_limit
   
   p <- ggplot2::ggplot()
   land_df <- NULL
@@ -10051,7 +10051,7 @@ plot_spatial_residuals_fitted_maps <- function(raster_dir, ga_runs, keep_fitness
                                                            list(label = "Gag 5+",           raster = "gag-5-_",    sdm = "_est_mod9_",      stanzas = "gag 5+"),
                                                            list(label = "Red grouper 3-4",  raster = "red-grouper-3-4_", sdm = "_est_mod13-14_", stanzas = c("red grouper 3", "red grouper 4")),
                                                            list(label = "Red grouper 5+",   raster = "red-grouper-5-_",  sdm = "_est_mod15_",    stanzas = "red grouper 5+")),
-                                               max_folders = 400, by_stanza = FALSE, base_size = 18, title_size = 24, barheight = 4.2, barwidth = 0.75,
+                                               max_folders = 400, by_stanza = FALSE, color_limit = 3, base_size = 18, title_size = 24, barheight = 4.2, barwidth = 0.75,
                                                plots_dir = "plots", png_file = "residuals_fitted_maps_gag_red_grouper.png",
                                                ncol = 2, width = 11.5, height = 11.5, dpi = 300){
   valid <- ga_runs[ga_runs$exists, , drop = FALSE]
@@ -10098,7 +10098,7 @@ plot_spatial_residuals_fitted_maps <- function(raster_dir, ga_runs, keep_fitness
                                  show_x_axis = (i > n - ncol), show_y_axis = (cp == 1),
                                  lon_breaks = lon_breaks, lat_breaks = lat_breaks,
                                  barheight = barheight, barwidth = barwidth, inside_legend = TRUE,
-                                 base_size = base_size, fixed_aspect = FALSE)
+                                 base_size = base_size, fixed_aspect = FALSE, color_limit = color_limit)
     tg <- patchwork::wrap_elements(grid::textGrob(panels[[i]]$label, x = grid::unit(0.5, "npc"), y = grid::unit(0.4, "npc"),
                                                   gp = grid::gpar(fontsize = title_size, fontface = "bold")), clip = FALSE)
     ps[[i]] <- (tg / pn) + patchwork::plot_layout(heights = c(0.09, 1)) & ggplot2::theme(plot.margin = ggplot2::margin(2, 4, 2, 4))

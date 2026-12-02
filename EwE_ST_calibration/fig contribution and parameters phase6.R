@@ -23,7 +23,7 @@ library(ggplot2); library(patchwork); library(ranger)
 STRIPS <- if(exists("STRIPS")) STRIPS else FALSE   # TRUE: add the share-of-remaining-NLL strips above each panel (old layout)
 RUN <- if(exists("RUN")) RUN else Sys.getenv("EWE_RUN", file.path(path.expand("~"), "Work/ST_calibration/phase6_ga01"))   # uses RUN from the main script when sourced
 EXCLUDE_STANZA_BIOMASS <- FALSE   # FALSE: all 58 fitted series (the objective the GA minimised); TRUE: leave out the 12 stanza biomass series (46 series)
-ENS_PROP <- if(exists("ENS_PROP")) ENS_PROP else 0.80   # ensemble = models with NLL <= this quantile of the final population (296 of 370 at 0.80); N_ENS is computed below
+ENS_PROP <- if(exists("ENS_PROP")) ENS_PROP else 1   # ensemble = models with NLL <= this quantile of the final population (296 of 370 at 0.80); N_ENS is computed below
 NREP  <- 15                                    # repeated random forests for the uncertainty of the shares
 pr  <- file.path(RUN, "plots_R"); dir.create(file.path(pr, "ts"), showWarnings = FALSE, recursive = TRUE)
 tag <- ""   # same file names whichever set of series is used
@@ -37,6 +37,8 @@ sid <- sub("\\|.*$", "", names(Smx))           # series id of each column of the
 is_stanza_bio <- function(x) grepl("^(GAG|REDGRP)_age[1-6]_biomass$", sub("\\|.*$", "", x))
 if(EXCLUDE_STANZA_BIOMASS) ser <- ser[!is_stanza_bio(ser$Title), ]
 ser$base <- ser$loglik.baseline; ser$best <- ser$loglik.best
+# common denominator for every "change as % of baseline" (panels A and D of Fig. 2): baseline NLL of the FULL objective (all 58 series + 11 maps = 11,094.6)
+base_tot <- sum(read.csv(file.path(pr, "nll_temporal_by_series.csv"))$loglik.baseline) + sum(spm$baseline)
 message("series used: ", nrow(ser), " | temporal NLL baseline ", round(sum(ser$base), 1), ", best ", round(sum(ser$best), 1))
 gag <- grepl("^GAG", ser$Title); red <- grepl("^REDGRP", ser$Title)
 stype <- ifelse(grepl("(_catch|_relCatch|SSrelCatch)$", ser$Title), "Catch", ifelse(grepl("_F$", ser$Title), "Fishing mortality", "Survey indices"))
@@ -64,7 +66,7 @@ mkA <- function(sp, sel, keys){
 A2 <- rbind(mkA("Gag", gag, maps_gag), mkA("Red grouper", red, maps_red))
 A2$part <- factor(A2$type, levels = c(ptypes, "Spatial"), labels = c("Biomass", "Catch", "F", "Spatial"))
 base_gr <- sum(A2$base)   # one common baseline for A and B: total NLL of the gag + red grouper fitted data, so the points add up to the total change
-for(v in c("best", "mean", "min", "max")) A2[[paste0(v, "_p")]] <- 100 * (A2[[v]] - A2$base) / base_gr
+for(v in c("best", "mean", "min", "max")) A2[[paste0(v, "_p")]] <- 100 * (A2[[v]] - A2$base) / base_tot
 A2$xa <- (as.integer(A2$part) - 1) * 3 + ifelse(A2$species == "Gag", 0.85, 2.15)
 write.csv(A2, file.path(pr, "ts", "Fig_contribution_A_best_ensemble.csv"), row.names = FALSE)
 pA <- ggplot(A2, aes(xa)) + geom_hline(yintercept = 0, linetype = "dashed") + geom_vline(xintercept = c(3, 6, 9), colour = "grey30") +
@@ -74,7 +76,7 @@ pA <- ggplot(A2, aes(xa)) + geom_hline(yintercept = 0, linetype = "dashed") + ge
   scale_x_continuous(breaks = as.vector(outer(c(0.85, 2.15), (0:3) * 3, "+")), labels = rep(c("Gag", "Red"), 4), limits = c(0, 12), expand = c(0, 0)) +
   scale_y_continuous(labels = function(x) paste0(x, "%"), limits = c(-45, 15), breaks = seq(-40, 10, 10), expand = c(0, 0)) +
   coord_cartesian(clip = "off") +   # clip off so the panel border has the same width as in B
-  labs(x = NULL, y = "Change in NLL\n(% of baseline total)") + th +
+  labs(x = NULL, y = "Change in NLL\n(% of baseline NLL)") + th +
   theme(plot.margin = margin(5.5, 5.5, 5.5, 5.5), axis.text.x = element_text(size = 10.7))
 
 #---- change by stanza (table only, quoted in the Results text) -------------------------------------------------------
@@ -90,7 +92,7 @@ stz <- do.call(rbind, lapply(unique(grp_key), function(k){
   d <- CC[grp_key == k, ]; tot <- rowSums(Smx[, sid %in% d$id, drop = FALSE])
   data.frame(species = d$species[1], stanza = d$stz[1], kind = d$kind[1], base = sum(d$base), best = sum(d$best),
              ens_mean = mean(tot), ens_min = min(tot), ens_max = max(tot)) }))
-for(v in c("best", "ens_mean", "ens_min", "ens_max")) stz[[paste0(v, "_pct_of_total")]] <- 100 * (stz[[v]] - stz$base) / base_gr
+for(v in c("best", "ens_mean", "ens_min", "ens_max")) stz[[paste0(v, "_pct_of_total")]] <- 100 * (stz[[v]] - stz$base) / base_tot
 write.csv(stz, file.path(pr, "ts", "Fig_contribution_stanza_detail.csv"), row.names = FALSE)
 
 #---- B: contribution of parameter types to the NLL ------------------------------------------------------------------
@@ -132,7 +134,7 @@ write.csv(P[order(-P$share), ], file.path(pr, "ts", "Fig_parameter_type_F_all_pa
 # total change of the gag + red grouper data (55 fitted series + four focal maps): best model and each ensemble member
 best_gr <- sum(A2$best)
 mem_gr <- Reduce(`+`, lapply(ptypes, function(ty) mem_sum(gag | red, ty))) + mem_sp(c(maps_gag, maps_red))
-tot_pct <- 100 * (c(best = best_gr, mean = mean(mem_gr), lo = min(mem_gr), hi = max(mem_gr)) - base_gr) / base_gr
+tot_pct <- 100 * (c(best = best_gr, mean = mean(mem_gr), lo = min(mem_gr), hi = max(mem_gr)) - base_gr) / base_tot
 message("gag + red grouper total NLL: baseline ", round(base_gr), ", best ", round(best_gr), " (", round(tot_pct["best"], 1), "%), ensemble mean ",
         round(tot_pct["mean"], 1), "%, range ", round(tot_pct["lo"], 1), " to ", round(tot_pct["hi"], 1), "%")
 G$type <- factor(G$type, levels = G$type[order(-G$share)])
@@ -140,12 +142,12 @@ sh <- function(x) c(Vulnerabilities = "Vul", `Environmental curves` = "Env fxn",
 Gb <- G[order(-G$share), ]
 Gb$v   <- Gb$share / 100 * tot_pct["best"]                                           # share x total change of the best model
 Gb$vm  <- Gb$share / 100 * tot_pct["mean"]; Gb$vlo <- Gb$share / 100 * tot_pct["lo"]; Gb$vhi <- Gb$share / 100 * tot_pct["hi"]   # bar = range of the ensemble members
-# parameters at a search bound: median position of the ensemble members in the outer 5% of the range (log scale when the range spans more than a factor of 20)
+# parameters at a search bound: median position of the final-generation models within 1% of a bound of the range (log scale when the range spans more than a factor of 20)
 pop_f <- read.csv(file.path(RUN, "results", "final_ga_popga01.csv"), check.names = FALSE); runs_f <- read.csv(file.path(RUN, "results", "final_ga_runs_ga01.csv"))
 N_ENS <- sum(runs_f$fitness <= quantile(runs_f$fitness, ENS_PROP))
 Xb <- as.matrix(pop_f[runs_f$gapop_row[order(runs_f$fitness)][seq_len(N_ENS)], par_tab$par]); Lb <- par_tab$L.bounds; Ub <- par_tab$U.bounds; lgb <- Ub / Lb > 20
 posb <- sapply(seq_along(par_tab$par), function(j) if(lgb[j]) (log(Xb[, j]) - log(Lb[j])) / (log(Ub[j]) - log(Lb[j])) else (Xb[, j] - Lb[j]) / (Ub[j] - Lb[j]))
-medb <- apply(posb, 2, median); edge_b <- tapply(medb < 0.05 | medb > 0.95, ptype[par_tab$par], sum)
+medb <- apply(posb, 2, median); edge_b <- tapply(medb < 0.01 | medb > 0.99, ptype[par_tab$par], sum)
 Gb$edge <- as.numeric(edge_b[as.character(Gb$type)])
 # axis names on two lines; the count "at a bound / total" is drawn at the top, centred (red = at a bound)
 Gb$lab <- unname(sub(" ", "\n", sh(as.character(Gb$type)), fixed = TRUE))   # two-line labels: RT/mort, Fleet/mult, Env/fxn, RT/forag; Vul and Disp one line
@@ -161,7 +163,7 @@ pB <- ggplot(Gb, aes(xl)) + geom_hline(yintercept = 0, linetype = "dashed") +
   geom_text(aes(x = xn, y = 5.4, label = paste0("/", n)), hjust = 0, size = 4.3, colour = "black") +
   scale_y_continuous(labels = function(x) paste0(x, "%"), breaks = seq(-25, 0, 5), expand = c(0, 0)) + scale_x_discrete(expand = expansion(add = 0.6)) +
   coord_cartesian(ylim = c(-26, 7), clip = "off") +
-  labs(x = NULL, y = "Change in NLL\n(% of baseline total)") + th +
+  labs(x = NULL, y = "Change in NLL\n(% of baseline NLL)") + th +
   theme(plot.margin = margin(5.5, 5.5, 5.5, 5.5), axis.text.x = element_text(size = 10.7, colour = "black", lineheight = 0.9))
 
 #---- Fig. composition: what the best-model NLL is made of ------------------------------------------------------------
@@ -208,9 +210,9 @@ if(file.exists(f_ps) && file.exists(f_pm)){
   vals <- sapply(seq_len(nrow(A2)), function(i) part_p(A2$species[i], A2$type[i]))     # models x (species, type)
   tot_p <- rowSums(vals)
   pop_pts <- do.call(rbind, lapply(seq_len(nrow(A2)), function(i) data.frame(xa = A2$xa[i], share = 100 * vals[, i] / tot_p,
-                                      change = 100 * (vals[, i] - A2$base[i]) / base_gr, fit = fit_p, rk = rank_p)))
+                                      change = 100 * (vals[, i] - A2$base[i]) / base_tot, fit = fit_p, rk = rank_p)))
   pop_pts <- pop_pts[is.finite(pop_pts$share) & is.finite(pop_pts$change), ]
-  if(!exists("ENS_PROP")) ENS_PROP <- 0.8
+  if(!exists("ENS_PROP")) ENS_PROP <- 1
 if(!exists("CONTRIB_ENSEMBLE_ONLY")) CONTRIB_ENSEMBLE_ONLY <- FALSE   # FALSE = all 370 final-generation models; TRUE = only the ensemble
 fit_cut <- as.numeric(quantile(runs_f$fitness, ENS_PROP))   # ensemble = final-generation models with NLL at or below this quantile (same cut as every other ensemble figure)
 if(isTRUE(CONTRIB_ENSEMBLE_ONLY)) pop_pts <- pop_pts[pop_pts$fit <= fit_cut, ]   # default: all final-generation models (NLL results); predictions use the ensemble
@@ -300,7 +302,7 @@ if(STRIPS){   # two rows per side: share of the remaining NLL (strip) above the 
     pB1$layers <- c(list(geom_point(data = spp_in, aes(x = xl, y = y, colour = fit), inherit.aes = FALSE, size = 0.8, alpha = 0.7, position = position_jitter(width = 0.25, height = 0, seed = 1))), pB1$layers)
     pB1 <- pB1 + geom_point(data = spp[spp$rank == 1, ], aes(x = xl, y = y), inherit.aes = FALSE, fill = col_best, colour = "grey15", shape = 21, size = 2.6, stroke = 0.4) +
       scale_y_continuous(labels = function(x) paste0(x, "%"), breaks = seq(lo_y, 0, 10), expand = c(0, 0)) + coord_cartesian(ylim = c(lo_y - 3, 15), clip = "off") +
-      labs(y = "Estimated effect of the type\n(% of baseline NLL)")
+      labs(y = "Estimated effect on NLL\n(% of baseline NLL)")
     pA1 <- pA1 + fit_scale; pB1 <- pB1 + fit_scale
   }
   drop_eb <- function(pp){ pp$layers <- pp$layers[!vapply(pp$layers, function(l) inherits(l$geom, "GeomErrorbar"), logical(1))]; pp }   # no ensemble range bars: the coloured points show the spread
@@ -351,7 +353,7 @@ bi <- which.min(runs_f$fitness); best_par <- unlist(pop_f[runs_f$gapop_row[bi], 
 pos_b <- sapply(seq_along(best_par), function(j) posr(best_par[j], j)); pos_0 <- sapply(seq_along(base_par), function(j) posr(base_par[j], j))
 chg <- data.frame(parameter = par_tab$par, type = unname(ptype[par_tab$par]), baseline = signif(base_par, 4), best = signif(best_par, 4), lower_bound = Lb, upper_bound = Ub,
                   fold_change = ifelse(base_par > 0 & best_par > 0, round(best_par / base_par, 2), NA), shift_in_range_pct = round(100 * (pos_b - pos_0), 1),
-                  position_best_pct = round(100 * pos_b, 1), at_bound = pos_b < 0.05 | pos_b > 0.95, importance_pct = round(P$share[match(par_tab$par, P$par)], 2), row.names = NULL)
+                  position_best_pct = round(100 * pos_b, 1), at_bound = pos_b < 0.01 | pos_b > 0.99, importance_pct = round(P$share[match(par_tab$par, P$par)], 2), row.names = NULL)
 tabB <- do.call(rbind, lapply(split(chg, chg$type), function(d) head(d[order(-abs(d$shift_in_range_pct)), ], 5)))
 tabB <- tabB[order(match(tabB$type, as.character(Gb$type)), -abs(tabB$shift_in_range_pct)), ]
 write.csv(tabB, file.path(pr, "ts", "Table_S_parameter_changes.csv"), row.names = FALSE)

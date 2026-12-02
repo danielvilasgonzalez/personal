@@ -1,6 +1,6 @@
 #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # run all phase6.R -- regenerates every manuscript and supplementary figure and table of the phase6 ga01 run with
-# the 80% ensemble (ENS_PROP in the two scripts below) and all 58 fitted series. One call:
+# all 370 final-generation models (ENS_PROP = 1 in the scripts below) and all 58 fitted series. One call:
 #   source("/Users/daniel/Documents/GitHub/personal/EwE_ST_calibration/run all phase6.R")
 # Order matters: the results script writes the csv files (NLL by series, rRMSE of the fitted series, cut-off assessment,
 # model predictions cache) that the run script reads for the contribution, four-panel, rRMSE and cut-off figures.

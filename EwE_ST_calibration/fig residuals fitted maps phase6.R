@@ -10,7 +10,7 @@ LABEL    <- "ga01"
 REPO_DIR <- Sys.getenv("EWE_REPO", file.path(path.expand("~"), "Documents/GitHub/personal/EwE_ST_calibration"))
 OLD_BASE <- Sys.getenv("EWE_BASE", file.path(path.expand("~"), "Work/ST_calibration"))
 MAXN_DIR <- Sys.getenv("EWE_MAXN", file.path(OLD_BASE, "maxn"))
-ENS_PROP <- 0.80
+ENS_PROP <- 1
 library(data.table); library(ggplot2); library(patchwork); library(scales)
 source(file.path(REPO_DIR, "st_calibration_functions.R"))
 ga_runs   <- read_ga_runs(file.path(RUN, "results", paste0("final_ga_runs_", LABEL, ".csv")))
