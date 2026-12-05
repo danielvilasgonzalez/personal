@@ -67,9 +67,9 @@ plot_by_panel <- function(d, obs = NULL, nll, ncol = 3, ylab = "", fig_height = 
   p <- p + geom_line(data = d[d$model == "base", ], aes(year, pred), colour = "black", linewidth = 0.85, linetype = "22") +
     geom_line(data = d[d$model == "m1", ], aes(year, pred), colour = COL_BEST, linewidth = 0.85, linetype = "22")
   if(!is.null(obs)) p <- p + geom_point(data = obs, aes(year, obs), shape = 21, fill = "white", colour = "black", size = 2.0, stroke = 0.8)
-  lab <- data.frame(panel = levels(d$panel), label = levels(d$panel), stringsAsFactors = FALSE); lab$panel <- factor(lab$panel, levels = levels(d$panel))
+  lab <- data.frame(panel = levels(d$panel), label = ifelse(grepl("^\\.pad", levels(d$panel)), "", levels(d$panel)), stringsAsFactors = FALSE); lab$panel <- factor(lab$panel, levels = levels(d$panel))
   p <- p + geom_text(data = lab, aes(x = -Inf, y = Inf, label = label), hjust = -0.03, vjust = 1.2, size = label_size, fontface = "bold", lineheight = 0.95) +
-    facet_wrap(~ panel, ncol = ncol, scales = "free_y") + nll_scale(nll, bar_height = 0.8 * fig_height) +
+    facet_wrap(~ panel, ncol = ncol, scales = "free_y", drop = FALSE) + nll_scale(nll, bar_height = 0.8 * fig_height) +
     scale_x_continuous(expand = c(0, 0)) + scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.25))) +
     labs(x = "Year", y = ylab) +
     theme_bw(base_size = 10) +
@@ -220,9 +220,41 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
   ks_reg <- meta$k[meta$var == "biomass" & meta$region != "whole domain (Region 0)" & !grepl("AGE0", meta$series)]
   if(length(ks_reg) > 0) {
     ks_reg <- ks_reg[order(meta$first_pool[match(ks_reg, meta$k)], meta$series[match(ks_reg, meta$k)])]
-    d <- long_for(ks_reg); o <- obs_for(ks_reg)
-    ymax <- tapply(o$obs, o$panel, max, na.rm = TRUE); cap <- ymax[d$panel] * 1.5; d$pred <- ifelse(is.finite(cap), pmin(d$pred, cap), d$pred)
-    d$panel <- factor(d$panel, levels = meta$panel[match(ks_reg, meta$k)]); o$panel <- factor(o$panel, levels = levels(d$panel))
+    # one row per series: first column = the fit to the observations (all stanzas of the series summed, as in the objective), then ONE PANEL PER STANZA
+    # (prediction only: the observations are indices of the sum, so they are not drawn on a single stanza). Stanza panels use the same regions
+    # (area-weighted) and the same rescaling factor of each model as the first column (factor = fitted prediction / raw summed biomass).
+    areas <- read.csv(file.path(REPO_DIR, "combined_regions_5min_attributes.csv")); area_of <- setNames(areas$AREA_KM2, areas$ID)
+    reg_of <- function(k) { j <- fit_rows[k]; r <- if("Regions" %in% names(th)) th$Regions[[j]] else integer(0)
+                            if(length(r) == 0) r <- as.integer(th$Region[j]); as.integer(r[!is.na(r)]) }
+    pool_of <- function(k) { j <- fit_rows[k]; pcs <- if("Poolcodes" %in% names(th)) th$Poolcodes[[j]] else integer(0)
+                             if(length(pcs) == 0) pcs <- as.integer(th$Poolcode[j]); sort(unique(as.integer(pcs[!is.na(pcs)]))) }
+    used_r <- sort(unique(unlist(lapply(ks_reg, reg_of)))); used_r <- used_r[used_r > 0]
+    message("reading regional biomass of ", length(used_r), " regions x ", length(dirs), " runs ...")
+    RB <- lapply(used_r, function(r) lapply(dirs, function(dd) tryCatch(read_bio(dd, r), error = function(e) NULL))); names(RB) <- used_r
+    stanza_pred <- function(k, pc, m) {       # area-weighted biomass of one stanza over the regions of series k, model m (all years)
+      rr <- reg_of(k); rr <- rr[rr > 0]; w <- area_of[as.character(rr)]; nm <- group_lab[pc]
+      v <- sapply(as.character(rr), function(r) { b <- RB[[r]][[m]]; if(is.null(b)) rep(NA_real_, length(obs_yrs)) else b$values[b$ind == nm][match(obs_yrs, b$year[b$ind == nm])] })
+      as.numeric(v %*% w / sum(w))
+    }
+    NCP <- max(vapply(ks_reg, function(k) length(pool_of(k)), 1L)) + 1
+    D <- list(); O <- list(); lv <- character(0)
+    for(k in ks_reg) {
+      pcs <- pool_of(k); p0 <- meta$panel[meta$k == k]
+      fitp <- sapply(names(PA), function(m) PA[[m]][, k])                         # fitted (rescaled) prediction, years x models
+      raw <- lapply(names(PA), function(m) sapply(pcs, function(pc) stanza_pred(k, pc, m))); names(raw) <- names(PA)
+      rawsum <- sapply(names(PA), function(m) rowSums(matrix(raw[[m]], nrow = length(obs_yrs))))
+      sc <- colSums(fitp, na.rm = TRUE) / colSums(rawsum, na.rm = TRUE)            # rescaling factor of each model
+      pn <- c(p0, paste0(th$Title[fit_rows[k]], "\n", group_lab[pcs], "\n", meta$region[meta$k == k])); lv <- c(lv, pn, if(length(pn) < NCP) paste0(".pad", k, "_", seq_len(NCP - length(pn))) else character(0))   # pads keep one series per row
+      D[[length(D) + 1]] <- do.call(rbind, lapply(names(PA), function(m) data.frame(panel = p0, year = obs_yrs, model = m, pred = fitp[, m], nll = nll_of[[m]], stringsAsFactors = FALSE)))
+      for(i in seq_along(pcs)) D[[length(D) + 1]] <- do.call(rbind, lapply(names(PA), function(m)
+        data.frame(panel = pn[i + 1], year = obs_yrs, model = m, pred = matrix(raw[[m]], nrow = length(obs_yrs))[, i] * sc[[m]], nll = nll_of[[m]], stringsAsFactors = FALSE)))
+    }
+    d <- do.call(rbind, D); o <- obs_for(ks_reg)
+    d$panel <- factor(d$panel, levels = lv); o$panel <- factor(o$panel, levels = lv)
+    ymax <- tapply(o$obs, o$panel, max, na.rm = TRUE)
+    ref <- tapply(d$pred[d$model %in% c("base", "m1")], d$panel[d$model %in% c("base", "m1")], max, na.rm = TRUE)   # cap: 1.5 x obs max (fit panels) or 1.5 x base/best max (stanza panels)
+    capv <- ifelse(is.finite(ymax[levels(d$panel)]), ymax[levels(d$panel)], ref[levels(d$panel)]); names(capv) <- levels(d$panel)
+    d$pred <- pmin(d$pred, 1.5 * capv[as.character(d$panel)])
     # map of the regions (reads the ascii grid of the repository)
     src <- parse(file.path(REPO_DIR, "st_calibration_functions.R"))
     for(e in src) if(is.call(e) && identical(as.character(e[[1]]), "<-") && identical(as.character(e[[2]]), "read_esri_ascii")) eval(e)
@@ -243,10 +275,10 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
       coord_quickmap(expand = FALSE) + labs(x = NULL, y = NULL, title = "Regions used by the series (white = other water, grey = land)") +
       theme_bw(base_size = 9) + theme(panel.grid = element_blank(), plot.title = element_text(size = 9, face = "bold"), legend.position = "bottom",
                                       legend.key.size = grid::unit(0.35, "cm"), legend.text = element_text(size = 8))
-    nr <- ceiling(length(ks_reg) / 2); H <- max(2.6 * nr + 1.0, 5.5)
-    pf <- plot_by_panel(d, o, nll_of[-1], ncol = 2, ylab = ylabs[["biomass"]], fig_height = H)
-    full <- (pm | pf) + patchwork::plot_layout(widths = c(1, 1.7))
-    assemble(full, "Fig_fits_regional_adult_series_with_map.png", 12.5, H)
+    nr <- length(ks_reg); H <- max(2.6 * nr + 1.0, 5.5)
+    pf <- plot_by_panel(d, o, nll_of[-1], ncol = NCP, ylab = ylabs[["biomass"]], fig_height = H, label_size = 2.4)
+    full <- (pm | pf) + patchwork::plot_layout(widths = c(1, 0.62 * NCP))
+    assemble(full, "Fig_fits_regional_adult_series_with_map.png", 4.8 + 3.0 * NCP, H)
     message("saved Fig_fits_regional_adult_series_with_map.png (", length(ks_reg), " series: ", paste(meta$series[match(ks_reg, meta$k)], collapse = ", "), ")")
   }
 }
