@@ -21,4 +21,6 @@ message("[1/2] st results phase6.R (NLL re-scoring, rRMSE of the 58 fitted serie
 source(file.path(REPO, "st results phase6.R"))
 message("[2/2] st calibration run phase6.R (all figures and tables)")
 source(file.path(REPO, "st calibration run phase6.R"))
+message("[3/3] fig fits by data series phase6.R (fits by data series, regional adult figure with map, all-group supplement)")
+source(file.path(REPO, "fig fits by data series phase6.R"))
 message("Finished in ", round(difftime(Sys.time(), t0, units = "mins")), " min. Figures are in <RUN>/plots_R.")

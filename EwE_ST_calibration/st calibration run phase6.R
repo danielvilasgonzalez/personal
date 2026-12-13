@@ -239,35 +239,9 @@ if(EXTRA_PLOTS){
   print(ens_summary)
 }
 
-# Supplementary time series of the final population, drawn twice: ALL 370 last-generation models ("_all") and the best 80% ("_best80";
-# the worst 20% are outliers), coloured by NLL, + baseline + best (+ ensemble mean in the best-80% version). Per species (Biomass, Catch, F) and, for Biomass,
-# gag + red grouper together in one figure (3 columns x 4 rows, gag on top). The y-axis follows the observations (ylim_from_obs = TRUE)
-# because the worst candidates are far off scale; the colour scale is capped at the 95th percentile of the NLL.
-# Files: <Var>_ensemble_facet_<species>_quantile_<all|best80>.png and Biomass_ensemble_facet_gag_and_red_grouper_quantile_<all|best80>_both.png
-for(sel in list(list(q = 1, tag = "_all"))){   # all final-generation models; the _best80 version is no longer made
-  facet_all_models <- plot_ga_ensemble_faceted(
-    obs, ga_runs, init_run_dir = BASE_RUN, vars = c("Biomass", "Catch", "F"),
-    species_patterns = c("gag", "red grouper"),
-    ens_mode = "quantile", keep_fitness_quantile = sel$q, max_candidates = 1000,
-    palette = "plasma", alpha = 0.55, line_width = 0.3, show_mean = sel$q < 1, ylim_from_obs = TRUE, ylim_pad = 0.3,
-    text_scale = 1.4,   # larger text; ensemble mean (equal weights) only in the best-80% version, not when all 370 models are drawn
-    file_suffix = sel$tag, plots_dir = file.path(PLOTS, "ts"))
-  facet_both <- plot_ga_ensemble_faceted(
-    obs, ga_runs, init_run_dir = BASE_RUN, vars = "Biomass",
-    species_patterns = c("gag", "red grouper"), combine_species = TRUE,
-    ens_mode = "quantile", keep_fitness_quantile = sel$q, max_candidates = 1000,
-    palette = "plasma", alpha = 0.55, line_width = 0.3, show_mean = sel$q < 1, ylim_from_obs = TRUE, ylim_pad = 0.3,
-    text_scale = 1.4, width = 10, height = 13.5,
-    file_suffix = paste0(sel$tag, "_both"), plots_dir = file.path(PLOTS, "ts"))
-}
-
-# Figs 4-5 and supplementary catch / F: the best ENS_PROP of the final population, coloured by NLL, + baseline + best
-facet_aic_mean <- plot_ga_ensemble_faceted(
-  obs, ga_runs, init_run_dir = BASE_RUN, vars = c("Biomass", "Catch", "F"),
-  species_patterns = c("gag", "red grouper"), ens_mode = "quantile",
-  keep_fitness_quantile = ENS_PROP, show_mean = TRUE, alpha = 1, line_width = 0.4, palette = "plasma",   # manuscript look (Figs 4, 5, S catch / F):
-  ylim_from_obs = FALSE,                                             # reversed plasma (yellow = best NLL), full y-axis
-  plots_dir = file.path(PLOTS, "ts"))                        # gradient + baseline + best + ensemble mean
+# Figs 4-5 and the supplementary catch / F / all-group biomass time series are made by DATA SERIES (not by functional group) in
+# 'fig fits by data series phase6.R' (called at the end of 'run all phase6.R'); they read the cached predictions of all 370 models
+# (written by 'st results phase6.R') and apply the model filter there (ENS_RULE, default: models better than the baseline).
 if(EXTRA_PLOTS){
   facet_best_vs_mean <- plot_ga_ensemble_faceted(
     obs, ga_runs, init_run_dir = BASE_RUN, vars = c("Biomass", "Catch", "F"),
@@ -280,26 +254,10 @@ best_vs_mean <- compare_best_vs_ensemble_mean(ga_runs, keep_fitness_quantile = E
 print(best_vs_mean)   # correlation, mean |% difference|, relative RMSE per stanza and variable
 write.csv(best_vs_mean, file.path(PLOTS, "ts", "best_vs_ensemble_mean.csv"), row.names = FALSE)
 
-# regions + WFS panel for gag age 0: baseline (black dashed), ensemble mean and the range of the 80% ensemble
-region_ts <- plot_region_timeseries_grid(
-  ga_runs = ga_runs, species_pattern = "gag 0", init_run_dir = BASE_RUN,
-  region_mask = age0_regions, region_attributes = region_attrs, obs = obs,
-  domain_obs_pattern = "FWCNMFS", map_show_land = TRUE,
-  extent_csv = file.path(BASE_RUN, "EcospaceMapBiomass-gag 0.csv"),
-  show_ensemble = TRUE, ensemble_style = "ribbon",   # baseline (dashed) + mean of the 80% ensemble + band spanning all ensemble members (minimum to maximum) per region; the map outlines the modelled area
-  ens_mode = "quantile", keep_fitness_quantile = ENS_PROP, ribbon_probs = c(0, 1),   # ensemble = NLL at or below the ENS_PROP quantile; band = range of all ensemble members (min to max)
-  ensemble_max_folders = N_CAND, plots_dir = file.path(PLOTS, "ts"))
-print(table(region_ts$run, region_ts$region_id))   # an "init" row per region = baseline is drawn
-
-# same figure with every ensemble member as a thin grey line behind the band (extra supplementary version; re-reads the ensemble maps)
-region_ts_members <- plot_region_timeseries_grid(
-  ga_runs = ga_runs, species_pattern = "gag 0", init_run_dir = BASE_RUN,
-  region_mask = age0_regions, region_attributes = region_attrs, obs = obs,
-  domain_obs_pattern = "FWCNMFS", map_show_land = TRUE,
-  extent_csv = file.path(BASE_RUN, "EcospaceMapBiomass-gag 0.csv"),
-  show_ensemble = TRUE, ensemble_style = "ribbon", member_lines_grey = TRUE, png_file = "region_timeseries_gag_0_members.png",
-  ens_mode = "quantile", keep_fitness_quantile = ENS_PROP, ribbon_probs = c(0, 1),
-  ensemble_max_folders = N_CAND, plots_dir = file.path(PLOTS, "ts"))
+# regions + WFS panel for gag age 0: map (region colours) + one panel per region + whole-domain panel; every ensemble member is a thin line coloured by its NLL
+# (plasma, as in the other time series figures), baseline = black dashed, best model = teal dashed
+# (the figure is made by the standalone script, which draws the models better than the baseline and the weighted ensemble mean; same file name as before)
+local(source(file.path(REPO_DIR, "fig region timeseries gag0 phase6.R"), local = TRUE))
 
 if(EXTRA_PLOTS){
   gen_summary <- plot_ga_generation_best(
@@ -410,7 +368,7 @@ if(exists("contrib_panels")) local(source(file.path(REPO_DIR, "fig convergence a
 ## ---- 8. rRMSE against the data used for fitting (58 series), choice of the ensemble cut-off, NLL composition table ----
 # Needs sections 3.5 to 3.7 (and 1 / 3.1) of "st results phase6.R" to have been run: they write the csv files read here.
 for(job in list(list(script = "fig rrmse fitted series phase6.R",         need = "Fitted_series_rrmse.csv"),
-                list(script = "fig rrmse reference phase6.R",             need = "Reference_stanza_biomass_rrmse.csv")){
+                list(script = "fig rrmse reference phase6.R",             need = "Reference_stanza_biomass_rrmse.csv"))){
   if(file.exists(file.path(PLOTS, "ts", job$need))) local(source(file.path(REPO_DIR, job$script), local = TRUE)) else message("Skipping ", job$script, ": run 'st results phase6.R' first (", job$need, " missing).")
 }
 if(file.exists(file.path(PLOTS, "nll_temporal_by_series.csv"))) local(source(file.path(REPO_DIR, "table nll composition phase6.R"), local = TRUE))

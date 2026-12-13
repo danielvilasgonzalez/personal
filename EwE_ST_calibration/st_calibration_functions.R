@@ -1656,20 +1656,23 @@ compare_best_vs_ensemble_mean <- function(ga_runs, vars = c("Biomass", "Catch", 
 
 
 # one-row legend for the reference lines (shared by the figures that show baseline + best + gradient)
-.ref_line_legend <- function(base_size = 10, key_cm = 1.6, has_baseline = TRUE){
-  labs_ <- c(if(has_baseline) "Baseline model", "Best model", "Last-generation models (colour = NLL)")
+.ref_line_legend <- function(base_size = 10, key_cm = 1.6, has_baseline = TRUE, models = TRUE, mean_label = NULL, line_lw = 0.85){
+  # models = FALSE drops the "last-generation models (colour = NLL)" entry (the colour bar already says it); mean_label adds a solid line for the ensemble mean
+  labs_ <- c(if(has_baseline) "Baseline model", "Best model", mean_label, if(models) "Last-generation models (colour = NLL)")
   d <- expand.grid(x = c(1, 2), line = factor(labs_, levels = labs_)); d$y <- 1
-  cols <- c("Baseline model" = "black", "Best model" = "#20B2AA", "Last-generation models (colour = NLL)" = "#B5367A")[labs_]
-  lts  <- c("Baseline model" = "22", "Best model" = "22", "Last-generation models (colour = NLL)" = "solid")[labs_]
+  cols <- c("Baseline model" = "black", "Best model" = "#20B2AA", "Last-generation models (colour = NLL)" = "#B5367A")
+  lts  <- c("Baseline model" = "22", "Best model" = "22", "Last-generation models (colour = NLL)" = "solid")
+  if(!is.null(mean_label)){ cols[mean_label] <- "grey15"; lts[mean_label] <- "solid" }
+  cols <- cols[labs_]; lts <- lts[labs_]
   src <- ggplot2::ggplot(d, ggplot2::aes(x = x, y = y, color = line, linetype = line)) +
-    ggplot2::geom_line(linewidth = 0.85) +
+    ggplot2::geom_line(linewidth = line_lw) +
     ggplot2::scale_color_manual(values = cols, name = NULL) +
     ggplot2::scale_linetype_manual(values = lts, name = NULL) +
     ggplot2::theme_void(base_size = base_size) +
     ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = base_size),
                    legend.margin = ggplot2::margin(0, 0, 0, 0), plot.margin = ggplot2::margin(0, 0, 0, 0),
                    legend.key.width = grid::unit(key_cm, "cm"), legend.key.spacing.x = grid::unit(0.8, "cm")) +
-    ggplot2::guides(color = ggplot2::guide_legend(nrow = 1, override.aes = list(linewidth = 1.5)),
+    ggplot2::guides(color = ggplot2::guide_legend(nrow = 1, override.aes = list(linewidth = 1.5 * line_lw / 0.85)),
                     linetype = ggplot2::guide_legend(nrow = 1))
   g <- ggplot2::ggplotGrob(src)
   gi <- which(vapply(g$grobs, function(x) inherits(x, "gtable") && x$name == "guide-box", logical(1)))
@@ -1702,7 +1705,7 @@ compare_best_vs_ensemble_mean <- function(ga_runs, vars = c("Biomass", "Catch", 
 # map panels, placed in one patchwork cell spanning every row, so the bar's top and bottom
 # coincide with the top of the first panel box and the bottom of the last panel box.
 .nll_bar_plot <- function(limits, palette = "magma", base_size = 10,
-                          title_size = 11, axis_title_size = 11, axis_text_size = 9, top_plus = FALSE){
+                          title_size = 11, axis_title_size = 11, axis_text_size = 9, top_plus = FALSE, border_colour = "black"){
   yy <- exp(seq(log(limits[1]), log(limits[2]), length.out = 300))
   d  <- data.frame(x = 1, y = yy)
   ggplot2::ggplot(d, ggplot2::aes(x = x, y = y, fill = y)) +
@@ -1720,7 +1723,7 @@ compare_best_vs_ensemble_mean <- function(ga_runs, vars = c("Biomass", "Catch", 
     .theme_bw(base_size = base_size) +
     ggplot2::theme(
       panel.grid = ggplot2::element_blank(),
-      panel.border = .panel_border(),
+      panel.border = ggplot2::element_rect(colour = border_colour, fill = NA, linewidth = 0.6),   # black contour, same as the other colour bars
       plot.title = ggplot2::element_text(size = title_size, face = "bold", hjust = 0,
                                          margin = ggplot2::margin(0, 0, 4, 0)),
       # invisible placeholders that reserve exactly the same height as the panels' x axis
@@ -2163,7 +2166,7 @@ plot_ga_ensemble_faceted <- function(obs = NULL,
       ref_line_colors <- c(ref_line_colors, "Best model" = "#20B2AA")
       ref_line_linetypes <- c(ref_line_linetypes, "Best model" = "22")
       if(ens_mode == "aic" || show_mean){
-        mean_lab <- if(ens_mode == "aic") "Ensemble mean (AIC-weighted)" else "Ensemble mean"
+        mean_lab <- if(ens_mode == "aic") "Weighted ensemble mean" else "Ensemble mean"
         ref_line_labels <- c(ref_line_labels, mean_lab)
         ref_line_colors <- c(ref_line_colors, stats::setNames("grey30", mean_lab))
         ref_line_linetypes <- c(ref_line_linetypes, stats::setNames("solid", mean_lab))
@@ -3774,7 +3777,7 @@ aggregate_biomass_by_region <- function(run_dir, group_token, region_mask, cell_
 #' @export
 plot_region_map <- function(region_mask, region_attributes = NULL, title = "",
                             palette = "custom", region_colors = NULL,
-                            show_land = TRUE, fixed_aspect = FALSE, base_size = 11, outline_domain = TRUE, extent_mask = NULL, region_order = NULL){   # region_order: legend order of the regions (default alphabetical)
+                            show_land = TRUE, fixed_aspect = FALSE, base_size = 11, outline_domain = TRUE, extent_mask = NULL, region_order = NULL, fill_alpha = 1, overlay = NULL, overlay_alpha = 0.4){   # overlay: data frame (lon, lat, region_label) of footprints drawn as transparent layers on top, so that overlaps between them show   # fill_alpha < 1 makes the region colours transparent; region_order: legend order of the regions (default alphabetical)
   if(!requireNamespace("ggplot2", quietly = TRUE))
     stop("Package 'ggplot2' is required. Install it with install.packages('ggplot2').")
   
@@ -3799,13 +3802,14 @@ plot_region_map <- function(region_mask, region_attributes = NULL, title = "",
   }
   region_levels <- sort(unique(df$region_label[!(df$region_label %in% c("Land", "Water (unsampled)"))]))
   if(!is.null(region_order)) region_levels <- c(intersect(region_order, region_levels), setdiff(region_levels, region_order))
+  if(!is.null(overlay)){ overlay$region_label <- as.character(overlay$region_label); region_levels <- unique(c(region_levels, if(!is.null(region_order)) intersect(region_order, overlay$region_label), overlay$region_label)) }
   df$region_label <- factor(df$region_label, levels = c(region_levels, "Water (unsampled)", "Land"))
   
   if(is.null(region_colors)) region_colors <- .region_color_palette(region_levels, palette)
   manual_extra <- c("Water (unsampled)" = "white", "Land" = "grey65")
   
   p <- ggplot2::ggplot(df, ggplot2::aes(x = lon, y = lat, fill = region_label)) +
-    ggplot2::geom_raster() +
+    ggplot2::geom_raster(alpha = fill_alpha) +
     ggplot2::labs(title = title, x = "Longitude", y = "Latitude", fill = "Region") +
     ggplot2::scale_x_continuous(expand = c(0, 0)) +
     ggplot2::scale_y_continuous(expand = c(0, 0)) +
@@ -3830,6 +3834,15 @@ plot_region_map <- function(region_mask, region_attributes = NULL, title = "",
     p <- p + ggplot2::scale_fill_manual(values = region_colors, name = "Region", na.value = "white")
   }
   
+  if(!is.null(overlay)){
+    ov <- overlay; ov$region_label <- factor(ov$region_label, levels = levels(df$region_label))
+    p <- p + ggplot2::geom_raster(data = ov, ggplot2::aes(x = lon, y = lat, fill = region_label), alpha = overlay_alpha, inherit.aes = FALSE)
+    for(lv in unique(as.character(ov$region_label))){   # contour of each footprint
+      m <- ov[ov$region_label == lv, , drop = FALSE]; m$value <- 1
+      p <- p + ggplot2::geom_segment(data = .domain_outline_segments(m), ggplot2::aes(x = x, xend = xend, y = y, yend = yend), inherit.aes = FALSE,
+                                     colour = unname(region_colors[lv]), linewidth = 0.8, lineend = "round")
+    }
+  }
   if(length(region_levels) > 0){   # contour around each region, a bit darker than its fill colour
     dark <- function(col, f = 0.7) grDevices::rgb(t(grDevices::col2rgb(col) * f), maxColorValue = 255)
     for(lv in region_levels){
@@ -4219,6 +4232,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
     this_color <- unname(region_colors[lbl])
     
     pp <- ggplot2::ggplot()
+    lw_s <- base_size / 10   # line widths scale with the text size so they look as in the adult figure (theme base 10, lines 0.85)
     if(use_lines){
       # baseline (black dashed) + best model (teal dashed) + EVERY selected last-generation
       # model as a thin line coloured by its NLL (magma, worst drawn first)
@@ -4227,13 +4241,15 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
       sub_c$run_folder <- factor(sub_c$run_folder, levels = unique(sub_c$run_folder))
       pp <- pp + ggplot2::geom_line(data = sub_c,
                                     ggplot2::aes(x = year, y = biomass_sum, group = run_folder, colour = fitness),
-                                    linewidth = 0.5, alpha = 0.55)
+                                    linewidth = 0.3 * lw_s, alpha = 0.7)
+      if(nrow(sub_ens) > 0)   # mean of the selected models, solid
+        pp <- pp + ggplot2::geom_line(data = sub_ens, ggplot2::aes(x = year, y = biomass_sum), color = "grey15", linewidth = 0.85 * lw_s)
       if(nrow(sub_init) > 0)
         pp <- pp + ggplot2::geom_line(data = sub_init, ggplot2::aes(x = year, y = biomass_sum),
-                                      color = "black", linewidth = 0.9, linetype = "22")
+                                      color = "black", linewidth = 0.85 * lw_s, linetype = "22")
       if(nrow(sub_best) > 0)
         pp <- pp + ggplot2::geom_line(data = sub_best, ggplot2::aes(x = year, y = biomass_sum),
-                                      color = "#20B2AA", linewidth = 0.9, linetype = "22")
+                                      color = "#20B2AA", linewidth = 0.85 * lw_s, linetype = "22")
       pp <- pp + .nll_scale(fit_lim, palette)
     } else if(show_ensemble){
       # ONLY the AIC-weighted ensemble mean + its 95% CI ribbon -- both in the
@@ -4399,11 +4415,12 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
     # title/axis rows as the time-series panels so its box lines up with theirs
     bar <- .nll_bar_plot(fit_lim, palette, base_size = base_size,
                          title_size = base_size * 1.05, axis_title_size = base_size,
-                         axis_text_size = base_size * 0.8)
+                         axis_text_size = base_size * 0.8, border_colour = "black")   # black contour around the gradient
     design <- c(design, patchwork::area(1, 6, 2, 6))
     combined <- patchwork::wrap_plots(c(list(map_panel), ordered_panels[seq_len(min(n_panels, 6))], list(bar)),
                                       design = design, widths = c(1, 1, 1, 1, 1, bar_w))
-    leg <- .ref_line_legend(base_size = base_size * 0.85, key_cm = 2.6, has_baseline = !is.null(init_run_dir))
+    leg <- .ref_line_legend(base_size = base_size * 0.85, key_cm = 2.6, has_baseline = !is.null(init_run_dir),
+                            models = FALSE, mean_label = if(!is.null(ga_runs) && "ens_weight" %in% names(ga_runs)) "Weighted ensemble mean" else "Ensemble mean", line_lw = 0.85 * base_size / 10)
     if(!is.null(leg))
       combined <- (combined / leg) + patchwork::plot_layout(heights = c(1, 0.06))
   } else {
@@ -4550,12 +4567,14 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
     pp <- pp + ggplot2::geom_line(data = sub_c,
                                   ggplot2::aes(x = year, y = biomass_sum, group = run_folder, colour = fitness),
                                   linewidth = 0.5, alpha = 0.55)
+    if(!is.null(ens_mean_df) && nrow(ens_mean_df) > 0)   # mean of the selected models, solid
+      pp <- pp + ggplot2::geom_line(data = ens_mean_df, ggplot2::aes(x = year, y = value), color = "grey15", linewidth = 1.7)
     if(nrow(sub_init) > 0)
       pp <- pp + ggplot2::geom_line(data = sub_init, ggplot2::aes(x = year, y = value),
-                                    color = "black", linewidth = 0.9, linetype = "22")
+                                    color = "black", linewidth = 1.7, linetype = "22")
     if(nrow(sub_best) > 0)
       pp <- pp + ggplot2::geom_line(data = sub_best, ggplot2::aes(x = year, y = value),
-                                    color = "#20B2AA", linewidth = 0.9, linetype = "22")
+                                    color = "#20B2AA", linewidth = 1.7, linetype = "22")
     pp <- pp + .nll_scale(domain_data$fit_lim, domain_data$palette)
   } else if(show_ensemble && !is.null(ens_mean_df)){
     # ONLY the AIC-weighted domain-wide mean + its 95% CI ribbon -- black, since this
@@ -9390,7 +9409,8 @@ find_response_group_index <- function(ga_runs, group_name_pattern, max_check = 5
     last_varying <- tail(varying_keys, 1)
     panels[[last_varying]] <- panels[[last_varying]] +
       ggplot2::guides(color = ggplot2::guide_colorbar(
-        position = "right", barheight = grid::unit(height / 3, "in"), barwidth = grid::unit(0.35, "cm")))
+        position = "right", barheight = grid::unit(height / 3, "in"), barwidth = grid::unit(0.35, "cm"),
+        frame.colour = "black", frame.linewidth = 0.6, ticks.colour = "black"))
   }
   
   p <- patchwork::wrap_plots(panels, ncol = facet_ncol)
