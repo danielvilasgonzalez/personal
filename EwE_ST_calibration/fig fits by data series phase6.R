@@ -29,7 +29,7 @@ NLL_COL_QUANTILE <- 0.95  # colour scale of the NLL is capped at this quantile o
 #   "noise"       NLL within ENS_Z x sqrt(2) x NOISE_SD of the best model: not distinguishable from the best given the evaluation noise
 #   "quantile"    best ENS_Q fraction of the final population (ABC-style tolerance defined as a quantile of the distances)
 #   "improvement" models that recover at least (1 - ENS_FRAC) of the NLL improvement of the best model over the baseline (NLL <= best + ENS_FRAC x (baseline - best))
-ENS_RULE <- "hm"; ENS_FRAC <- 0.10; ENS_Q <- 0.50; ENS_WEIGHT_MODE <- "tempered"; ENS_ESS_FRAC <- 0.5   # all 370 final-generation models drawn and averaged with tempered NLL weights (effective number = 50% of the models); "quantile"/"baseline"/"improvement" cut-offs are still available; keep the same values in the gag-0 script
+ENS_HM_CUT <- "tukey"; ENS_RULE <- "hm"; ENS_FRAC <- 0.10; ENS_Q <- 0.50; ENS_WEIGHT_MODE <- "tempered"; ENS_ESS_FRAC <- 0.5   # best 50% of the 370 final-generation models by NLL (all better than the baseline), averaged with tempered NLL weights (effective number = 50% of the kept models); "quantile"/"baseline"/"improvement" cut-offs are still available; keep the same values in the gag-0 script
     ENS_Z <- 3; NOISE_SD <- 20   # NOISE_SD = pooled SD of repeated evaluations of the same parameter set
 MAKE_REGIONS_SEPARATE <- FALSE   # supplement: each region and each survey footprint on its own map (not needed with the factorised region map)
 MAKE_STANZA_FACETS <- TRUE   # supplement: observed and predicted biomass (and catch, F) by stanza / functional group, same ensemble as the by-series figures
@@ -158,7 +158,10 @@ if(ENS_RULE == "hm") {
   Z[!is.finite(Z)] <- NA
   Imp <- apply(Z, 1, function(z) if(all(is.na(z))) Inf else max(z, na.rm = TRUE)); names(Imp) <- ms
   cand <- ms[fin < nll_of[["base"]]]
-  rules$hm <- cand[order(Imp[cand])][seq_len(min(length(cand), round(ENS_Q * length(ms))))]
+  if(ENS_HM_CUT == "tukey") {   # no chosen percentage: drop the outliers among the better-than-baseline models with Tukey's fence (Q3 + 1.5 IQR of the worst-series score)
+    qq <- stats::quantile(Imp[cand], c(0.25, 0.75), na.rm = TRUE); fence <- qq[[2]] + 1.5 * (qq[[2]] - qq[[1]])
+    rules$hm <- cand[Imp[cand] <= fence]; message("Tukey fence on worst-series score = ", round(fence, 2), ": ", length(rules$hm), " of ", length(cand), " better-than-baseline models kept")
+  } else rules$hm <- cand[order(Imp[cand])][seq_len(min(length(cand), round(ENS_Q * length(ms))))]
   write.csv(data.frame(model = ms, NLL = unname(fin), implausibility = unname(Imp), kept = ms %in% rules$hm), file.path(OUT, "ensemble_implausibility_by_model.csv"), row.names = FALSE)
 }
 stopifnot(ENS_RULE %in% names(rules))
@@ -333,7 +336,7 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
     rmask0 <- rmask   # original region codes (for the supplementary figure)
     foot_ids <- list(FWRI = c(10, 13, 14, 16), PASC = c(11, 13, 15, 16), PC = c(12, 14, 15, 16))
     foot <- do.call(rbind, lapply(names(foot_ids), function(nm) { m <- rmask[!is.na(rmask$value) & rmask$value %in% foot_ids[[nm]], , drop = FALSE]; if(nrow(m) > 0) { m$region_label <- nm; m } else NULL }))
-    pm <- plot_region_map(rmask, areas, title = "Regions of the adult series", palette = "custom", region_colors = reg_cols, extent_mask = extm,
+    pm <- plot_region_map(rmask, areas, title = "Regions", palette = "custom", region_colors = reg_cols, extent_mask = extm,
                           region_order = lab_of[as.character(used)], show_land = TRUE, fixed_aspect = FALSE, base_size = BS, line_scale = 0.4) +
       guides(fill = "none") +
       theme(legend.position = "bottom", legend.background = element_rect(fill = NA, colour = NA), legend.key = element_rect(fill = NA, colour = NA),
@@ -344,9 +347,9 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
     # region legend as one row under the figure (saves the space under the map)
     reg_in_use <- intersect(lab_of[as.character(used)], names(reg_cols)); reg_in_use <- reg_in_use[!duplicated(reg_in_use)]
     rl_src <- ggplot(data.frame(x = 1, y = 1, region = factor(reg_in_use, levels = reg_in_use)), aes(x, y, fill = region)) + geom_tile() +
-      scale_fill_manual(values = reg_cols[reg_in_use], name = "Region:") + theme_void(base_size = BS) +
+      scale_fill_manual(values = reg_cols[reg_in_use], name = NULL) + theme_void(base_size = BS) +
       theme(legend.position = "bottom", legend.text = element_text(size = BS * 0.85), legend.title = element_text(size = BS * 0.9), legend.key.size = grid::unit(0.35, "cm"),
-            legend.margin = margin(0, 0, 0, 0)) + guides(fill = guide_legend(nrow = 1, title.position = "left"))
+            legend.margin = margin(0, 0, 0, 0)) + guides(fill = guide_legend(nrow = 2, title = NULL))
     rl_g <- ggplotGrob(rl_src); rl_i <- which(vapply(rl_g$grobs, function(x) inherits(x, "gtable") && x$name == "guide-box", logical(1)))
     region_leg <- if(length(rl_i) > 0) patchwork::wrap_elements(full = rl_g$grobs[[rl_i[1]]], clip = FALSE) else NULL
     # supplementary figure: every region of the adult series drawn on its own (cells of that code only) + the footprint of each survey, to check where they overlap
@@ -363,13 +366,16 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
     message("saved Fig_S_adult_series_regions_separately.png (", length(sp), " maps)")
     }
     finish <- function(grid, file, nr, ncp) {
-      fig <- (grid | bar) + plot_layout(widths = c(ncp, 0.12)); u <- FIG_W / (ncp + 0.12); H <- u * nr * 1.0 + 0.55     # panels and the map in a 3 x 3 grid, NLL bar on the right
-      assemble(fig, file, FIG_W, H, sc = SC, dpi = 300, extra = region_leg)
+      fig <- (grid | bar) + plot_layout(widths = c(ncp, 0.12)); u <- FIG_W / (ncp + 0.12); H <- u * nr * 1.0 + 0.1     # panels and the map in a 3 x 3 grid, NLL bar on the right
+      # strip under the grid: region legend (two rows, no title) under the map in the bottom-left cell; line legend only under the two right-hand columns
+      bottom <- (region_leg | ref_legend(sc = SC) | patchwork::plot_spacer()) + plot_layout(widths = c(1, ncp - 1, 0.12))
+      full <- fig / bottom + plot_layout(heights = c(H, 0.6))
+      ggsave(file.path(OUT, file), full, width = FIG_W, height = H + 0.6, dpi = 300, limitsize = FALSE)
     }
     # version 1: one facet per observed data series
     pn_all <- meta$panel[match(all_k, meta$k)]; NC1 <- 3; nr1 <- ceiling(length(pn_all) / NC1)
-    pl1 <- lapply(seq_along(pn_all), function(i) panel_plot(D, O, pn_all[i], if(i %% NC1 == 1) "Biomass (t/km\u00b2)" else "", if(i > length(pn_all) - NC1) "Year" else ""))
-    finish(wrap_plots(c(pl1, list(pm)), ncol = NC1), "Fig_fits_regional_adult_series_with_map.png", ceiling((length(pl1) + 1) / NC1), NC1)   # the map takes the empty cell
+    pl1 <- lapply(seq_along(pn_all), function(i) panel_plot(D, O, pn_all[i], if(i %in% c(1, 4)) "Biomass (t/km\u00b2)" else "", if(i >= length(pn_all) - 1) "Year" else ""))   # map sits bottom-left, so y labels on panels 1 and 4, x labels on the last two
+    n1 <- length(pl1); finish(wrap_plots(c(pl1[seq_len(n1 - NC1 + 1)], list(pm), pl1[(n1 - NC1 + 2):n1]), ncol = NC1), "Fig_fits_regional_adult_series_with_map.png", ceiling((n1 + 1) / NC1), NC1)   # the map takes the bottom-left cell, the last panels sit to its right
     message("saved Fig_fits_regional_adult_series_with_map.png (", length(ks_reg), " regional + ", length(ks_dom), " whole-domain series)")
     # version 2: + one panel per stanza after each series (no empty facets: shorter rows are padded with blank space)
     if(MAKE_STANZA_VARIANT) {

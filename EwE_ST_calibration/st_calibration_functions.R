@@ -1681,12 +1681,12 @@ compare_best_vs_ensemble_mean <- function(ga_runs, vars = c("Biomass", "Catch", 
 }
 
 # one-row legend of the region colours (same look as .ref_line_legend), for the compact figures
-.region_legend <- function(levels, colors, base_size = 10, title = "Region:", key_cm = 0.35){
+.region_legend <- function(levels, colors, base_size = 10, title = "Region:", key_cm = 0.35, nrow = 1){
   src <- ggplot2::ggplot(data.frame(x = 1, y = 1, region = factor(levels, levels = levels)), ggplot2::aes(x, y, fill = region)) + ggplot2::geom_tile() +
     ggplot2::scale_fill_manual(values = colors[levels], name = title) + ggplot2::theme_void(base_size = base_size) +
     ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = base_size * 0.9), legend.title = ggplot2::element_text(size = base_size * 0.95),
                    legend.key.size = grid::unit(key_cm, "cm"), legend.margin = ggplot2::margin(0, 0, 0, 0)) +
-    ggplot2::guides(fill = ggplot2::guide_legend(nrow = 1, title.position = "left"))
+    ggplot2::guides(fill = if(is.null(title)) ggplot2::guide_legend(nrow = nrow, title = NULL) else ggplot2::guide_legend(nrow = nrow, title.position = "left"))
   g <- ggplot2::ggplotGrob(src); gi <- which(vapply(g$grobs, function(x) inherits(x, "gtable") && x$name == "guide-box", logical(1)))
   if(length(gi) == 0) return(NULL)
   patchwork::wrap_elements(full = g$grobs[[gi[1]]], clip = FALSE)
@@ -4431,23 +4431,23 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   design <- Reduce(c, c(list(map_area), panel_cells[seq_len(min(n_panels, 6))]))
   bar_w <- 0.14
   if(!is.null(print_width) && use_lines && n_panels == 6) {
-    bar_w <- 0.1; map_w <- 1.15
+    bar_w <- 0.1
     bar <- .nll_bar_plot(fit_lim, palette, base_size = base_size, title_size = base_size * 1.05, axis_title_size = base_size,
                          axis_text_size = base_size * 0.8, border_colour = "black")
-    leg1 <- .ref_line_legend(base_size = base_size, key_cm = 1.0, has_baseline = !is.null(init_run_dir), models = FALSE, nrow = 1,
+    leg1 <- .ref_line_legend(base_size = base_size, key_cm = 1.0, has_baseline = !is.null(init_run_dir), models = FALSE, nrow = 2,
                              mean_label = if(!is.null(ga_runs) && "ens_weight" %in% names(ga_runs)) "Weighted ensemble mean" else "Ensemble mean", line_lw = 0.85 * base_size / 10)
     lab_nm <- stats::setNames(as.character(region_attributes$NAME), as.character(region_attributes$ID))
     rg_lv <- unique(lab_nm[as.character(shown_ids)]); rg_lv <- rg_lv[!is.na(rg_lv)]
     if(!is.null(panel_region_order)) rg_lv <- c(intersect(panel_region_order, rg_lv), setdiff(rg_lv, panel_region_order))
     rg_col <- if(!is.null(region_colors)) region_colors else .region_color_palette(rg_lv, map_palette)
-    leg2 <- .region_legend(rg_lv, rg_col, base_size = base_size)
-    map_panel <- map_panel + ggplot2::guides(fill = "none")     # the region colours are in the legend row
-    design <- Reduce(c, list(patchwork::area(1, 1, 1, 1), patchwork::area(1, 2, 1, 2), patchwork::area(1, 3, 1, 3), patchwork::area(2, 1, 2, 1), patchwork::area(2, 2, 2, 2),
-                             patchwork::area(2, 3, 2, 3), patchwork::area(1, 4, 2, 4), patchwork::area(1, 5, 2, 5)))
-    combined <- patchwork::wrap_plots(c(ordered_panels[1:6], list(map_panel), list(bar)), design = design, widths = c(1, 1, 1, map_w, bar_w))
-    if(!is.null(leg1)) combined <- combined / leg1
-    if(!is.null(leg2)) combined <- combined / leg2
-    combined <- combined + patchwork::plot_layout(heights = grid::unit(c(1, rep(0.3, (!is.null(leg1)) + (!is.null(leg2)))), c("null", rep("in", (!is.null(leg1)) + (!is.null(leg2))))))
+    leg2 <- .region_legend(rg_lv, rg_col, base_size = base_size, title = NULL, nrow = 2)   # two rows, no title, under the map
+    map_panel <- map_panel + ggplot2::guides(fill = "none")     # the region colours are in the legend below the map
+    # two columns of panels (3 rows), map in the bottom-left cell, NLL bar on the right of the panels; legend strip: regions under the map, lines legend under the right column only
+    design <- Reduce(c, list(patchwork::area(1, 1, 1, 1), patchwork::area(1, 2, 1, 2), patchwork::area(2, 1, 2, 1), patchwork::area(2, 2, 2, 2),
+                             patchwork::area(3, 1, 3, 1), patchwork::area(3, 2, 3, 2), patchwork::area(4, 1, 4, 1), patchwork::area(4, 2, 4, 2), patchwork::area(1, 3, 3, 3)))
+    grid_p <- patchwork::wrap_plots(c(ordered_panels[1:6], list(map_panel), list(patchwork::plot_spacer()), list(bar)), design = design, widths = c(1, 1, bar_w), heights = c(1, 1, 1, 1.45))
+    bottom <- patchwork::wrap_plots(list(if(is.null(leg2)) patchwork::plot_spacer() else leg2, if(is.null(leg1)) patchwork::plot_spacer() else leg1, patchwork::plot_spacer()), nrow = 1, widths = c(1, 1, bar_w))
+    combined <- grid_p / bottom + patchwork::plot_layout(heights = grid::unit(c(1, 0.55), c("null", "in")))
   } else if(use_lines){
     # NLL colorbar = a real panel in a 6th column spanning both rows, built with the same
     # title/axis rows as the time-series panels so its box lines up with theirs
@@ -4474,7 +4474,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   unit_size <- height / 2
   out_width  <- unit_size * (5 + if(use_lines) bar_w else 0)
   out_height <- unit_size * 2 * (if(use_lines) 1.06 else 1)
-  if(!is.null(print_width) && use_lines && n_panels == 6) { out_width <- print_width; out_height <- print_width / (3 + map_w + bar_w) * 2 + 0.7 }   # compact layout: 3 x 2 panels + map column + two legend rows
+  if(!is.null(print_width) && use_lines && n_panels == 6) { out_width <- print_width; out_height <- print_width / (2 + bar_w) * (0.52 * 3 + 0.75) + 0.55 }   # compact layout: 3 x 2 panels + map column + two legend rows
   ggplot2::ggsave(out_path, plot = combined, width = out_width, height = out_height, dpi = dpi, units = "in")
   message("Wrote ", out_path, " (", n_panels, " panel(s), ",
           round(out_width, 1), "x", round(out_height, 1), "in, 5x2 grid layout, map bigger, no arrows).")
@@ -10095,8 +10095,10 @@ add_uncalibrated_params <- function(tested_tbl, catalog, gapop_init, gapop_final
 
 # PDF device for ggsave(): cairo_pdf when the cairo library loads (needs XQuartz on a Mac that does not have it), otherwise the base pdf device
 pdf_device <- function(){
-  ok <- tryCatch({ f <- tempfile(fileext = ".pdf"); suppressWarnings(grDevices::cairo_pdf(f)); grDevices::dev.off(); unlink(f); TRUE },
-                 error = function(e) FALSE, warning = function(w) FALSE)
+  # the file must really be written: when the cairo library fails to load, cairo_pdf() only warns and dev.off() would then close an unrelated open device (e.g. the RStudio plot window)
+  ok <- isTRUE(unname(grDevices::capabilities("cairo"))) && tryCatch({ f <- tempfile(fileext = ".pdf"); n0 <- length(grDevices::dev.list())
+                 suppressWarnings(grDevices::cairo_pdf(f)); good <- length(grDevices::dev.list()) > n0 && file.exists(f); if(length(grDevices::dev.list()) > n0) grDevices::dev.off(); unlink(f); good },
+                 error = function(e) FALSE)
   if(ok) grDevices::cairo_pdf else function(file, width, height, ...) grDevices::pdf(file, width = width, height = height, useDingbats = FALSE)
 }
 

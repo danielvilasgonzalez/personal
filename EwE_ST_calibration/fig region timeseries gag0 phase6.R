@@ -26,8 +26,9 @@ fit <- ga_runs$fitness[ga_runs$exists]; best <- min(fit)
 base_nll <- tryCatch({ pp <- read.csv(file.path(PLOTS, "nll_partition_temporal_vs_spatial.csv")); pp$total_NLL[pp$model == "baseline"] }, error = function(e) NA_real_)
 if(!is.finite(base_nll)) { gar <- read.csv(file.path(RUN, "results", paste0("ga_results_", LABEL, ".csv")), skip = 6, header = TRUE, check.names = FALSE); base_nll <- gar$min_LL[gar$gen == -1][1] }
 if(ENS_RULE == "hm") {   # same members as the by-series figures: keep only the runs listed in ensemble_members.csv
-  mf <- file.path(PLOTS, "ts", "ensemble_members.csv"); if(!file.exists(mf)) stop("run 'fig fits by data series phase6.R' first: it writes ", mf)
-  mem <- read.csv(mf); ga_runs <- ga_runs[round(ga_runs$fitness, 6) %in% round(mem$NLL, 6), , drop = FALSE]; fit <- ga_runs$fitness[ga_runs$exists]
+  mf <- file.path(PLOTS, "ts", "ensemble_members.csv")
+  if(file.exists(mf)) { mem <- read.csv(mf); ga_runs <- ga_runs[round(ga_runs$fitness, 6) %in% round(mem$NLL, 6), , drop = FALSE]; fit <- ga_runs$fitness[ga_runs$exists]
+  } else { message("ensemble_members.csv not found (run 'fig fits by data series phase6.R' first): using the models better than the baseline instead"); ENS_RULE <- "baseline" }
 }
 q_keep <- if(ENS_RULE == "hm") 1 else if(ENS_RULE == "quantile") ENS_Q else if(ENS_RULE == "baseline" && is.finite(base_nll)) mean(fit < base_nll) else if(ENS_RULE == "improvement" && is.finite(base_nll)) mean(fit <= best + ENS_FRAC * (base_nll - best)) else 1
 temper_T <- function(nll, frac) uniroot(function(T) { w <- exp(-(nll - min(nll)) / T); sum(w)^2 / sum(w^2) - frac * length(nll) }, c(1e-3, 1e7))$root

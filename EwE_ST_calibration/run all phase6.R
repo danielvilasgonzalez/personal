@@ -15,12 +15,12 @@ t0 <- Sys.time()
 # on a new computer plots_R/ts/parameters_calibrated_vs_not.csv does not exist yet: the run script writes it and the results script reads it.
 RUN_ <- Sys.getenv("EWE_RUN", file.path(path.expand("~"), "Work/ST_calibration/phase6_ga01"))
 if(!file.exists(file.path(RUN_, "plots_R", "ts", "parameters_calibrated_vs_not.csv"))){
-  message("[0/2] first run on this computer: st calibration run phase6.R once to write the tables that the results script reads")
+  message("[0/3] first run on this computer: st calibration run phase6.R once to write the tables that the results script reads")
   source(file.path(REPO, "st calibration run phase6.R")) }
-message("[1/2] st results phase6.R (NLL re-scoring, rRMSE of the 58 fitted series, cut-off assessment)")
+message("[1/3] st results phase6.R (NLL re-scoring, rRMSE of the 58 fitted series, cut-off assessment)")
 source(file.path(REPO, "st results phase6.R"))
-message("[2/2] st calibration run phase6.R (all figures and tables)")
-source(file.path(REPO, "st calibration run phase6.R"))
-message("[3/3] fig fits by data series phase6.R (fits by data series, regional adult figure with map, all-group supplement)")
+message("[2/3] fig fits by data series phase6.R (fits by data series, regional adult figure with map, all-group supplement; writes the ensemble members used by the gag-0 figure)")
 source(file.path(REPO, "fig fits by data series phase6.R"))
+message("[3/3] st calibration run phase6.R (all other figures and tables, gag-0 figure with the same ensemble)")
+source(file.path(REPO, "st calibration run phase6.R"))
 message("Finished in ", round(difftime(Sys.time(), t0, units = "mins")), " min. Figures are in <RUN>/plots_R.")
