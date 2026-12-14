@@ -1656,7 +1656,7 @@ compare_best_vs_ensemble_mean <- function(ga_runs, vars = c("Biomass", "Catch", 
 
 
 # one-row legend for the reference lines (shared by the figures that show baseline + best + gradient)
-.ref_line_legend <- function(base_size = 10, key_cm = 1.6, has_baseline = TRUE, models = TRUE, mean_label = NULL, line_lw = 0.85){
+.ref_line_legend <- function(base_size = 10, key_cm = 1.6, has_baseline = TRUE, models = TRUE, mean_label = NULL, line_lw = 0.85, nrow = 1){
   # models = FALSE drops the "last-generation models (colour = NLL)" entry (the colour bar already says it); mean_label adds a solid line for the ensemble mean
   labs_ <- c(if(has_baseline) "Baseline model", "Best model", mean_label, if(models) "Last-generation models (colour = NLL)")
   d <- expand.grid(x = c(1, 2), line = factor(labs_, levels = labs_)); d$y <- 1
@@ -1672,10 +1672,22 @@ compare_best_vs_ensemble_mean <- function(ga_runs, vars = c("Biomass", "Catch", 
     ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = base_size),
                    legend.margin = ggplot2::margin(0, 0, 0, 0), plot.margin = ggplot2::margin(0, 0, 0, 0),
                    legend.key.width = grid::unit(key_cm, "cm"), legend.key.spacing.x = grid::unit(0.8, "cm")) +
-    ggplot2::guides(color = ggplot2::guide_legend(nrow = 1, override.aes = list(linewidth = 1.5 * line_lw / 0.85)),
-                    linetype = ggplot2::guide_legend(nrow = 1))
+    ggplot2::guides(color = ggplot2::guide_legend(nrow = nrow, override.aes = list(linewidth = 1.5 * line_lw / 0.85)),
+                    linetype = ggplot2::guide_legend(nrow = nrow))
   g <- ggplot2::ggplotGrob(src)
   gi <- which(vapply(g$grobs, function(x) inherits(x, "gtable") && x$name == "guide-box", logical(1)))
+  if(length(gi) == 0) return(NULL)
+  patchwork::wrap_elements(full = g$grobs[[gi[1]]], clip = FALSE)
+}
+
+# one-row legend of the region colours (same look as .ref_line_legend), for the compact figures
+.region_legend <- function(levels, colors, base_size = 10, title = "Region:", key_cm = 0.35){
+  src <- ggplot2::ggplot(data.frame(x = 1, y = 1, region = factor(levels, levels = levels)), ggplot2::aes(x, y, fill = region)) + ggplot2::geom_tile() +
+    ggplot2::scale_fill_manual(values = colors[levels], name = title) + ggplot2::theme_void(base_size = base_size) +
+    ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = base_size * 0.9), legend.title = ggplot2::element_text(size = base_size * 0.95),
+                   legend.key.size = grid::unit(key_cm, "cm"), legend.margin = ggplot2::margin(0, 0, 0, 0)) +
+    ggplot2::guides(fill = ggplot2::guide_legend(nrow = 1, title.position = "left"))
+  g <- ggplot2::ggplotGrob(src); gi <- which(vapply(g$grobs, function(x) inherits(x, "gtable") && x$name == "guide-box", logical(1)))
   if(length(gi) == 0) return(NULL)
   patchwork::wrap_elements(full = g$grobs[[gi[1]]], clip = FALSE)
 }
@@ -3777,7 +3789,7 @@ aggregate_biomass_by_region <- function(run_dir, group_token, region_mask, cell_
 #' @export
 plot_region_map <- function(region_mask, region_attributes = NULL, title = "",
                             palette = "custom", region_colors = NULL,
-                            show_land = TRUE, fixed_aspect = FALSE, base_size = 11, outline_domain = TRUE, extent_mask = NULL, region_order = NULL, fill_alpha = 1, overlay = NULL, overlay_alpha = 0.4){   # overlay: data frame (lon, lat, region_label) of footprints drawn as transparent layers on top, so that overlaps between them show   # fill_alpha < 1 makes the region colours transparent; region_order: legend order of the regions (default alphabetical)
+                            show_land = TRUE, fixed_aspect = FALSE, base_size = 11, outline_domain = TRUE, extent_mask = NULL, region_order = NULL, fill_alpha = 1, overlay = NULL, overlay_alpha = 0.4, line_scale = 1){   # line_scale multiplies the outline widths (use < 1 for small figures)   # overlay: data frame (lon, lat, region_label) of footprints drawn as transparent layers on top, so that overlaps between them show   # fill_alpha < 1 makes the region colours transparent; region_order: legend order of the regions (default alphabetical)
   if(!requireNamespace("ggplot2", quietly = TRUE))
     stop("Package 'ggplot2' is required. Install it with install.packages('ggplot2').")
   
@@ -3840,7 +3852,7 @@ plot_region_map <- function(region_mask, region_attributes = NULL, title = "",
     for(lv in unique(as.character(ov$region_label))){   # contour of each footprint
       m <- ov[ov$region_label == lv, , drop = FALSE]; m$value <- 1
       p <- p + ggplot2::geom_segment(data = .domain_outline_segments(m), ggplot2::aes(x = x, xend = xend, y = y, yend = yend), inherit.aes = FALSE,
-                                     colour = unname(region_colors[lv]), linewidth = 0.8, lineend = "round")
+                                     colour = unname(region_colors[lv]), linewidth = 0.8 * line_scale, lineend = "round")
     }
   }
   if(length(region_levels) > 0){   # contour around each region, a bit darker than its fill colour
@@ -3851,17 +3863,17 @@ plot_region_map <- function(region_mask, region_attributes = NULL, title = "",
       m$value <- 1
       sg <- .domain_outline_segments(m)
       p <- p + ggplot2::geom_segment(data = sg, ggplot2::aes(x = x, xend = xend, y = y, yend = yend), inherit.aes = FALSE,
-                                     colour = dark(unname(region_colors[lv])), linewidth = 0.5, lineend = "round")
+                                     colour = dark(unname(region_colors[lv])), linewidth = 0.5 * line_scale, lineend = "round")
     }
   }
   if(outline_domain){   # contour of the modelled area (water cells of the mask), so the extent of the model is visible
     seg <- .domain_outline_segments(region_mask, drop_grid_edge = TRUE)
     p <- p + ggplot2::geom_segment(data = seg, ggplot2::aes(x = x, xend = xend, y = y, yend = yend), inherit.aes = FALSE,
-                                   colour = if(is.null(extent_mask)) "black" else "grey45", linewidth = if(is.null(extent_mask)) 0.9 else 0.4, lineend = "round")
+                                   colour = if(is.null(extent_mask)) "black" else "grey45", linewidth = (if(is.null(extent_mask)) 0.9 else 0.4) * line_scale, lineend = "round")
   }
   if(!is.null(extent_mask)){   # polygon contour of the cells that hold predictions (extent of the predicted rasters)
     seg2 <- .domain_outline_segments(extent_mask)
-    p <- p + ggplot2::geom_segment(data = seg2, ggplot2::aes(x = x, xend = xend, y = y, yend = yend), inherit.aes = FALSE, colour = "black", linewidth = 0.9, lineend = "round")
+    p <- p + ggplot2::geom_segment(data = seg2, ggplot2::aes(x = x, xend = xend, y = y, yend = yend), inherit.aes = FALSE, colour = "black", linewidth = 0.9 * line_scale, lineend = "round")
   }
   # clip = "off" and the scale expansion kept (expand = outline_domain): outline lines that touch the edge of the map are drawn in full
   p <- p + if(fixed_aspect) ggplot2::coord_quickmap(expand = outline_domain, clip = "off") else ggplot2::coord_cartesian(expand = outline_domain, clip = "off")
@@ -3934,6 +3946,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
                                         ensemble_max_folders = 200,
                                         region_attributes = NULL, obs,
                                         base_size = 36,
+                                        print_width = NULL,   # NULL: the large 5 x 2 layout; a number (inches, e.g. 7.5 with base_size = 8): compact 3-column layout drawn at its printed size (A4 portrait)
                                         include_domain_wide = TRUE,
                                         domain_obs_pattern = NULL,
                                         cell_area_km2 = 9.26108^2,
@@ -4283,7 +4296,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
       pp <- pp + ggplot2::scale_linetype_manual(values = c("init" = "22", "best-fit" = "solid"), name = NULL)
     }
     pp <- pp + ggplot2::geom_point(data = sub_obs, ggplot2::aes(x = year, y = value, shape = series),
-                                   color = "black", size = base_size * 0.18, stroke = 1)
+                                   color = "black", size = base_size * (if(base_size < 20) 0.16 else 0.18), stroke = (if(base_size < 20) 0.5 else 1))
     if(nlevels(sub_obs$series) > 0)
       pp <- pp + ggplot2::scale_shape_manual(values = rep(0:25, length.out = nlevels(sub_obs$series)))
     pp <- pp + ggplot2::labs(title = lbl, x = "Year", y = "Biomass (t)", shape = "Observed")
@@ -4311,8 +4324,8 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
     pp <- pp + ggplot2::theme(
       legend.position.inside = c(0.02, 0.98),
       legend.justification.inside = c(0, 1),
-      legend.key.size = grid::unit(0.5, "cm"),
-      legend.text = ggplot2::element_text(size = base_size * 0.55),
+      legend.key.size = grid::unit(if(base_size < 20) 0.3 else 0.5, "cm"),
+      legend.text = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.7 else 0.55)),
       legend.background = ggplot2::element_rect(fill = scales::alpha("white", 0.65), colour = NA),
       legend.margin = ggplot2::margin(1, 2, 1, 2)
     )
@@ -4330,7 +4343,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   map_panel <- plot_region_map(map_mask, region_attributes, title = paste0(group_token, " survey regions"), extent_mask = extent_mask,
                                palette = map_palette, region_colors = region_colors, region_order = panel_region_order,
                                show_land = map_show_land, fixed_aspect = map_fixed_aspect,
-                               base_size = base_size)
+                               base_size = base_size, line_scale = if(base_size < 20) 0.4 else 1)
   map_panel <- map_panel + ggplot2::guides(fill = ggplot2::guide_legend(position = "inside"))
   map_panel <- map_panel + ggplot2::theme(
     legend.position.inside = c(0.02, 0.02),
@@ -4338,9 +4351,9 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
     legend.background = ggplot2::element_rect(fill = NA, colour = NA), legend.key = ggplot2::element_rect(fill = NA, colour = NA),
     # reduced from the previous 2.0cm/base_size*2/base_size*2.1 (too large) -- still
     # clearly the most prominent legend in the figure, just not overwhelming
-    legend.key.size = grid::unit(1.0, "cm"),
-    legend.text = ggplot2::element_text(size = base_size * 1.15),
-    legend.title = ggplot2::element_text(size = base_size * 1.25),
+    legend.key.size = grid::unit(if(base_size < 20) 0.3 else 1.0, "cm"),
+    legend.text = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.8 else 1.15)),
+    legend.title = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.9 else 1.25)),
     # explicit larger axis text -- was relying on theme_bw()'s default (base_size*0.8),
     # which read too small for the map's lon/lat tick labels
     axis.text = ggplot2::element_text(size = base_size * 0.9, color = "black"),
@@ -4389,11 +4402,18 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   # only in the first column (positions 1 and 4) since every panel shares the same
   # y quantity.
   n_show <- min(n_panels, 6)
-  for(i in seq_len(n_show)){
-    row_i <- ((i - 1) %/% 3) + 1
-    col_i <- ((i - 1) %% 3) + 1
-    if(row_i == 1) ordered_panels[[i]] <- ordered_panels[[i]] + ggplot2::labs(x = NULL)
-    if(col_i != 1) ordered_panels[[i]] <- ordered_panels[[i]] + ggplot2::labs(y = NULL)
+  if(is.null(print_width)) {
+    for(i in seq_len(n_show)){
+      row_i <- ((i - 1) %/% 3) + 1
+      col_i <- ((i - 1) %% 3) + 1
+      if(row_i == 1) ordered_panels[[i]] <- ordered_panels[[i]] + ggplot2::labs(x = NULL)
+      if(col_i != 1) ordered_panels[[i]] <- ordered_panels[[i]] + ggplot2::labs(y = NULL)
+    }
+  } else {   # compact layout: 6 panels in a 3 x 2 block, the map in the last column, legends in two rows underneath
+    for(i in seq_len(n_show)) {
+      if(i %in% c(1, 2, 3)) ordered_panels[[i]] <- ordered_panels[[i]] + ggplot2::labs(x = NULL)      # a panel sits below
+      if(!(i %in% c(1, 4))) ordered_panels[[i]] <- ordered_panels[[i]] + ggplot2::labs(y = NULL)      # y title only in the first column
+    }
   }
   
   # 5 cols x 2 rows: map = area(t=1,l=1,b=2,r=2) (2x2 block, bigger than a single time
@@ -4410,7 +4430,25 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   map_area <- patchwork::area(1, 1, 2, 2)
   design <- Reduce(c, c(list(map_area), panel_cells[seq_len(min(n_panels, 6))]))
   bar_w <- 0.14
-  if(use_lines){
+  if(!is.null(print_width) && use_lines && n_panels == 6) {
+    bar_w <- 0.1; map_w <- 1.15
+    bar <- .nll_bar_plot(fit_lim, palette, base_size = base_size, title_size = base_size * 1.05, axis_title_size = base_size,
+                         axis_text_size = base_size * 0.8, border_colour = "black")
+    leg1 <- .ref_line_legend(base_size = base_size, key_cm = 1.0, has_baseline = !is.null(init_run_dir), models = FALSE, nrow = 1,
+                             mean_label = if(!is.null(ga_runs) && "ens_weight" %in% names(ga_runs)) "Weighted ensemble mean" else "Ensemble mean", line_lw = 0.85 * base_size / 10)
+    lab_nm <- stats::setNames(as.character(region_attributes$NAME), as.character(region_attributes$ID))
+    rg_lv <- unique(lab_nm[as.character(shown_ids)]); rg_lv <- rg_lv[!is.na(rg_lv)]
+    if(!is.null(panel_region_order)) rg_lv <- c(intersect(panel_region_order, rg_lv), setdiff(rg_lv, panel_region_order))
+    rg_col <- if(!is.null(region_colors)) region_colors else .region_color_palette(rg_lv, map_palette)
+    leg2 <- .region_legend(rg_lv, rg_col, base_size = base_size)
+    map_panel <- map_panel + ggplot2::guides(fill = "none")     # the region colours are in the legend row
+    design <- Reduce(c, list(patchwork::area(1, 1, 1, 1), patchwork::area(1, 2, 1, 2), patchwork::area(1, 3, 1, 3), patchwork::area(2, 1, 2, 1), patchwork::area(2, 2, 2, 2),
+                             patchwork::area(2, 3, 2, 3), patchwork::area(1, 4, 2, 4), patchwork::area(1, 5, 2, 5)))
+    combined <- patchwork::wrap_plots(c(ordered_panels[1:6], list(map_panel), list(bar)), design = design, widths = c(1, 1, 1, map_w, bar_w))
+    if(!is.null(leg1)) combined <- combined / leg1
+    if(!is.null(leg2)) combined <- combined / leg2
+    combined <- combined + patchwork::plot_layout(heights = grid::unit(c(1, rep(0.3, (!is.null(leg1)) + (!is.null(leg2)))), c("null", rep("in", (!is.null(leg1)) + (!is.null(leg2))))))
+  } else if(use_lines){
     # NLL colorbar = a real panel in a 6th column spanning both rows, built with the same
     # title/axis rows as the time-series panels so its box lines up with theirs
     bar <- .nll_bar_plot(fit_lim, palette, base_size = base_size,
@@ -4436,6 +4474,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   unit_size <- height / 2
   out_width  <- unit_size * (5 + if(use_lines) bar_w else 0)
   out_height <- unit_size * 2 * (if(use_lines) 1.06 else 1)
+  if(!is.null(print_width) && use_lines && n_panels == 6) { out_width <- print_width; out_height <- print_width / (3 + map_w + bar_w) * 2 + 0.7 }   # compact layout: 3 x 2 panels + map column + two legend rows
   ggplot2::ggsave(out_path, plot = combined, width = out_width, height = out_height, dpi = dpi, units = "in")
   message("Wrote ", out_path, " (", n_panels, " panel(s), ",
           round(out_width, 1), "x", round(out_height, 1), "in, 5x2 grid layout, map bigger, no arrows).")
@@ -4607,7 +4646,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   if(!is.null(obs_df)){
     obs_df$series <- factor(obs_df$series)
     pp <- pp + ggplot2::geom_point(data = obs_df, ggplot2::aes(x = year, y = value, shape = series),
-                                   color = "black", size = base_size * 0.18, stroke = 1)
+                                   color = "black", size = base_size * (if(base_size < 20) 0.16 else 0.18), stroke = (if(base_size < 20) 0.5 else 1))
     pp <- pp + ggplot2::scale_shape_manual(values = rep(0:25, length.out = nlevels(obs_df$series)))
   }
   pp <- pp + ggplot2::labs(title = "WFS", x = "Year", y = "Biomass (t)", shape = "Observed")
@@ -4627,8 +4666,8 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   pp <- pp + ggplot2::theme(
     legend.position.inside = c(0.02, 0.98),
     legend.justification.inside = c(0, 1),
-    legend.key.size = grid::unit(0.5, "cm"),
-    legend.text = ggplot2::element_text(size = base_size * 0.55),
+    legend.key.size = grid::unit(if(base_size < 20) 0.3 else 0.5, "cm"),
+    legend.text = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.7 else 0.55)),
     legend.background = ggplot2::element_rect(fill = scales::alpha("white", 0.65), colour = NA),
     legend.margin = ggplot2::margin(1, 2, 1, 2)
   )

@@ -59,8 +59,8 @@ ref_legend <- function(median_label = MED_LABEL, sc = 1) {   # (the grey line is
   df <- expand.grid(x = c(1, 2), line = c("Baseline model", "Best model", median_label), stringsAsFactors = FALSE); df$y <- 1
   cols <- c("Baseline model" = "black", "Best model" = COL_BEST); cols[median_label] <- "grey30"
   lts <- c("Baseline model" = "22", "Best model" = "22"); lts[median_label] <- "solid"
-  th_leg <- theme_void() + theme(legend.position = "bottom", legend.text = element_text(size = 10 * sc * (if(sc > 1) 0.85 else 1)), legend.margin = margin(0, 0, 0, 0),
-                                 legend.key.width = grid::unit(if(sc > 1) 2.6 else 1.6, "cm"))
+  th_leg <- theme_void() + theme(legend.position = "bottom", legend.text = element_text(size = 10 * sc * (if(sc != 1) 0.85 else 1)), legend.margin = margin(0, 0, 0, 0),
+                                 legend.key.width = grid::unit(if(sc != 1) max(0.72 * sc, 1.0) else 1.6, "cm"))
   if(utils::packageVersion("ggplot2") >= "3.5.0") th_leg <- th_leg + theme(legend.key.spacing.x = grid::unit(0.8, "cm"))
   src <- ggplot(df, aes(x, y, colour = line, linetype = line)) + geom_line(linewidth = 0.85 * sc) +
     scale_colour_manual(values = cols, name = NULL, breaks = names(cols)) + scale_linetype_manual(values = lts, name = NULL, breaks = names(cols)) +
@@ -70,7 +70,7 @@ ref_legend <- function(median_label = MED_LABEL, sc = 1) {   # (the grey line is
 }
 
 # d: long data frame with columns panel, year, model ("base", "m1" = best, "m2", ...), pred, nll ; obs: panel, year, obs (or NULL)
-plot_by_panel <- function(d, obs = NULL, nll, ncol = 3, ylab = "", fig_height = 8, median_line = TRUE, label_size = 2.6, colour_scale = NULL, sc = 1, square_key = FALSE) {   # sc > 1 scales lines, points and text (sc = 3.6 matches the age-0 region figure)
+plot_by_panel <- function(d, obs = NULL, nll, ncol = 3, ylab = "", fig_height = 8, median_line = TRUE, label_size = 2.6, colour_scale = NULL, sc = 1, square_key = FALSE) {   # sc != 1 scales lines, points and text (sc = 3.6 matches the age-0 region figure)
   d <- d[order(-d$nll), ]                                  # worst first, so the best models are drawn on top
   mem <- d[d$model != "base", ]
   mem$pm <- if("pred_all" %in% names(mem)) mem$pred_all else mem$pred          # the mean uses every model, also those drawn off-scale
@@ -83,15 +83,15 @@ plot_by_panel <- function(d, obs = NULL, nll, ncol = 3, ylab = "", fig_height = 
   if(median_line) p <- p + geom_line(data = med, aes(year, pred), colour = "grey30", linewidth = 0.85 * sc)
   p <- p + geom_line(data = d[d$model == "base", ], aes(year, pred), colour = "black", linewidth = 0.85 * sc, linetype = "22") +
     geom_line(data = d[d$model == "m1", ], aes(year, pred), colour = COL_BEST, linewidth = 0.85 * sc, linetype = "22")
-  if(!is.null(obs)) p <- p + (if(sc > 1) geom_point(data = obs, aes(year, obs), shape = 0, colour = "black", size = 1.8 * sc, stroke = 1) else geom_point(data = obs, aes(year, obs), shape = 21, fill = "white", colour = "black", size = 2.0, stroke = 0.8))
+  if(!is.null(obs)) p <- p + (if(sc != 1) geom_point(data = obs, aes(year, obs), shape = 0, colour = "black", size = (if(sc < 2) 1.3 else 1.8) * sc, stroke = (if(sc < 2) 0.5 else 1)) else geom_point(data = obs, aes(year, obs), shape = 21, fill = "white", colour = "black", size = 2.0, stroke = 0.8))
   lab <- data.frame(panel = levels(d$panel), label = ifelse(grepl("^\\.pad", levels(d$panel)), "", levels(d$panel)), stringsAsFactors = FALSE); lab$panel <- factor(lab$panel, levels = levels(d$panel))
   if(square_key) lab$label <- ifelse(lab$label == "", "", paste0("\u25A1 ", lab$label))   # open-square key = observations, as in the age-0 figure
-  p <- p + geom_text(data = lab, aes(x = -Inf, y = Inf, label = label), hjust = -0.03, vjust = 1.2, size = label_size, fontface = if(sc > 1) "plain" else "bold", lineheight = 0.95) +
+  p <- p + geom_text(data = lab, aes(x = -Inf, y = Inf, label = label), hjust = -0.03, vjust = 1.2, size = label_size, fontface = if(sc != 1) "plain" else "bold", lineheight = 0.95) +
     facet_wrap(~ panel, ncol = ncol, scales = "free_y", drop = FALSE) + (if(is.null(colour_scale)) nll_scale(nll, bar_height = 0.8 * fig_height) else colour_scale) +
     scale_x_continuous(expand = c(0, 0)) + scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.25))) +
     labs(x = "Year", y = ylab) +
     theme_bw(base_size = 10 * sc) +
-    (if(sc > 1) theme(panel.border = element_rect(colour = "grey20", fill = NA, linewidth = 0.55), panel.grid.minor = element_blank(), strip.background = element_blank(), strip.text = element_blank(),
+    (if(sc != 1) theme(panel.border = element_rect(colour = "grey20", fill = NA, linewidth = 0.55), panel.grid.minor = element_blank(), strip.background = element_blank(), strip.text = element_blank(),
                       axis.title = element_text(size = 10 * sc, face = "bold"), axis.text = element_text(size = 9 * sc, colour = "black"), legend.position = "right")
      else theme(panel.grid.major = element_line(colour = scales::alpha("grey25", 0.35), linetype = "dashed", linewidth = 0.2),
           panel.grid.minor = element_blank(), strip.background = element_blank(), strip.text = element_blank(),
@@ -99,8 +99,9 @@ plot_by_panel <- function(d, obs = NULL, nll, ncol = 3, ylab = "", fig_height = 
   if(!median_line) return(p)
   p
 }
-assemble <- function(p, file, width, height, sc = 1, dpi = 200) {
-  full <- p / ref_legend(sc = sc) + patchwork::plot_layout(heights = c(1, if(sc > 1) 0.06 else 0.045))
+assemble <- function(p, file, width, height, sc = 1, dpi = 200, extra = NULL) {   # extra: a second legend (e.g. the regions) placed below the line legend
+  full <- if(is.null(extra)) p / ref_legend(sc = sc) + patchwork::plot_layout(heights = c(1, if(sc != 1) 0.06 else 0.045))
+          else p / ref_legend(sc = sc) / extra + patchwork::plot_layout(heights = c(1, 0.035, 0.035))
   ggsave(file.path(OUT, file), full, width = width, height = height, dpi = dpi, limitsize = FALSE)
 }
 
@@ -298,7 +299,7 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
                              if(length(pcs) == 0) pcs <- as.integer(th$Poolcode[j]); sort(unique(as.integer(pcs[!is.na(pcs)]))) }
     ks_reg <- has_obs(ks_reg); ks_dom <- has_obs(ks_dom); all_k <- c(ks_reg, ks_dom)
     fit_lim <- .nll_limits(nll_of[-1], NLL_COL_QUANTILE); csc <- .nll_scale(fit_lim, "plasma")      # same colour scale as the age-0 region figure
-    SC <- 3.6; BS <- 36     # same scale as the age-0 region figure: text 36 pt, 8 in per panel, lines 0.85 x 3.6
+    FIG_W <- 7.5; BS <- 9.5; SC <- BS / 10   # figure drawn at its printed size (width in inches, text about 8 to 9 pt), so it can be placed at 100% in an A4 document (usable width about 6.3 in portrait: use FIG_W <- 6.3)
     bar <- .nll_bar_plot(fit_lim, "plasma", base_size = BS, title_size = BS * 1.05, axis_title_size = BS, axis_text_size = BS * 0.8, border_colour = "black")
     D <- long_for(all_k); O <- obs_for(all_k)
     ymx <- tapply(O$obs, O$panel, max, na.rm = TRUE); D$pred_all <- D$pred   # no display cap here: the models drawn are those better than the baseline
@@ -308,11 +309,12 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
       pt <- strsplit(pn, "\n")[[1]]
       rtxt <- if(grepl("^region", pt[3])) paste(lab_of[as.character(as.integer(strsplit(sub("^region ", "", pt[3]), ", ")[[1]]))], collapse = ", ") else "WFS"   # region names, not numbers; whole domain = WFS
       kk <- meta$k[match(pn, meta$panel)]; stz <- group_lab[pool_of(kk)]; stz <- paste(c(stz[1], sub("^gag ", "", stz[-1])), collapse = ", ")   # stanzas of the series: "gag 1, 2, 3, 4, 5+"
+      wrap_us <- function(x, w = 34) { pr <- strsplit(x, "_")[[1]]; ln <- character(); cur <- ""; for(q in pr) { cd <- if(cur == "") q else paste0(cur, "_", q); if(nchar(cd) > w && cur != "") { ln <- c(ln, paste0(cur, "_")); cur <- q } else cur <- cd }; paste(c(ln, cur), collapse = "\n") }
       nm <- pt[1]; if(grepl("^GAG_age[0-9]+_biomass$", nm)) { a <- as.integer(gsub("\\D", "", nm)); nm <- paste0("GAG_age", if(a >= 6) "5+" else a - 1, "_biomass") }   # age labels of the model: age 2 = gag 1, ..., age 6 = 5+
-      new_pn <- paste(nm, paste(strwrap(rtxt, 40), collapse = "\n"), sep = "\n")          # inside the panel: series name + regions (wrapped); on top: the stanzas
+      new_pn <- paste(wrap_us(nm), paste(strwrap(rtxt, 36), collapse = "\n"), sep = "\n")          # inside the panel: series name + regions (wrapped); on top: the stanzas
       dd$panel <- factor(new_pn, levels = new_pn); if(!is.null(oo)) oo$panel <- factor(new_pn, levels = new_pn)
-      plot_by_panel(dd, oo, nll_of[-1], ncol = 1, ylab = ylab, fig_height = 4, label_size = 0.55 * BS / 2.845, colour_scale = csc, sc = SC, square_key = TRUE) +
-        labs(x = xlab, title = stz) + theme(legend.position = "none", plot.title = element_text(face = "bold", size = BS * 1.05, colour = "black", margin = margin(0, 0, 1, 0)),
+      plot_by_panel(dd, oo, nll_of[-1], ncol = 1, ylab = ylab, fig_height = 4, label_size = 0.7 * BS / 2.845, colour_scale = csc, sc = SC, square_key = TRUE) +
+        scale_x_continuous(breaks = c(1990, 2005, 2020), expand = c(0, 0)) + labs(x = xlab, title = stz) + theme(legend.position = "none", plot.title = element_text(face = "bold", size = BS * 1.05, colour = "black", margin = margin(0, 0, 1, 0)),
               plot.margin = margin(1, 3, 1, 1), axis.title.y = if(ylab == "") element_blank() else element_text(size = BS, face = "bold", margin = margin(0, 2, 0, 0)),
               axis.title.x = if(xlab == "") element_blank() else element_text(size = BS, face = "bold", margin = margin(2, 0, 0, 0)))   # minimal space around each panel
     }
@@ -332,14 +334,21 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
     foot_ids <- list(FWRI = c(10, 13, 14, 16), PASC = c(11, 13, 15, 16), PC = c(12, 14, 15, 16))
     foot <- do.call(rbind, lapply(names(foot_ids), function(nm) { m <- rmask[!is.na(rmask$value) & rmask$value %in% foot_ids[[nm]], , drop = FALSE]; if(nrow(m) > 0) { m$region_label <- nm; m } else NULL }))
     pm <- plot_region_map(rmask, areas, title = "Regions of the adult series", palette = "custom", region_colors = reg_cols, extent_mask = extm,
-                          region_order = lab_of[as.character(used)], show_land = TRUE, fixed_aspect = FALSE, base_size = BS) +
-      guides(fill = guide_legend(position = "inside")) +
-      theme(legend.position.inside = c(0.02, 0.02), legend.justification.inside = c(0, 0),
-            legend.background = element_rect(fill = NA, colour = NA), legend.key = element_rect(fill = NA, colour = NA),
-            legend.key.size = grid::unit(1.5, "cm"), legend.text = element_text(size = BS * 0.95), legend.title = element_text(size = BS),
+                          region_order = lab_of[as.character(used)], show_land = TRUE, fixed_aspect = FALSE, base_size = BS, line_scale = 0.4) +
+      guides(fill = "none") +
+      theme(legend.position = "bottom", legend.background = element_rect(fill = NA, colour = NA), legend.key = element_rect(fill = NA, colour = NA),
+            legend.key.size = grid::unit(0.3, "cm"), legend.text = element_text(size = BS * 0.8), legend.title = element_text(size = BS * 0.9), legend.margin = margin(0, 0, 0, 0),
             axis.text = element_text(size = BS * 0.8, colour = "black"), axis.title = element_text(size = BS, face = "bold"),
-            plot.title = element_text(face = "bold", size = BS, margin = margin(b = 4)), panel.grid.minor = element_blank(), aspect.ratio = 1,
+            plot.title = element_text(face = "bold", size = BS, margin = margin(b = 2)), panel.grid.minor = element_blank(), aspect.ratio = 1,
             plot.margin = margin(2, 2, 2, 2))
+    # region legend as one row under the figure (saves the space under the map)
+    reg_in_use <- intersect(lab_of[as.character(used)], names(reg_cols)); reg_in_use <- reg_in_use[!duplicated(reg_in_use)]
+    rl_src <- ggplot(data.frame(x = 1, y = 1, region = factor(reg_in_use, levels = reg_in_use)), aes(x, y, fill = region)) + geom_tile() +
+      scale_fill_manual(values = reg_cols[reg_in_use], name = "Region:") + theme_void(base_size = BS) +
+      theme(legend.position = "bottom", legend.text = element_text(size = BS * 0.85), legend.title = element_text(size = BS * 0.9), legend.key.size = grid::unit(0.35, "cm"),
+            legend.margin = margin(0, 0, 0, 0)) + guides(fill = guide_legend(nrow = 1, title.position = "left"))
+    rl_g <- ggplotGrob(rl_src); rl_i <- which(vapply(rl_g$grobs, function(x) inherits(x, "gtable") && x$name == "guide-box", logical(1)))
+    region_leg <- if(length(rl_i) > 0) patchwork::wrap_elements(full = rl_g$grobs[[rl_i[1]]], clip = FALSE) else NULL
     # supplementary figure: every region of the adult series drawn on its own (cells of that code only) + the footprint of each survey, to check where they overlap
     if(MAKE_REGIONS_SEPARATE) {
     map1 <- function(m, title, ov = NULL) plot_region_map(m, areas, title = title, palette = "custom", region_colors = reg_cols, extent_mask = extm, region_order = lab_of[as.character(used)],
@@ -354,13 +363,13 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
     message("saved Fig_S_adult_series_regions_separately.png (", length(sp), " maps)")
     }
     finish <- function(grid, file, nr, ncp) {
-      fig <- (pm | grid | bar) + plot_layout(widths = c(2, ncp, 0.16)); H <- 8 * nr * 1.06
-      assemble(fig, file, 8 * (2 + ncp + 0.16), H, sc = SC, dpi = 250)
+      fig <- (grid | bar) + plot_layout(widths = c(ncp, 0.12)); u <- FIG_W / (ncp + 0.12); H <- u * nr * 1.0 + 0.55     # panels and the map in a 3 x 3 grid, NLL bar on the right
+      assemble(fig, file, FIG_W, H, sc = SC, dpi = 300, extra = region_leg)
     }
     # version 1: one facet per observed data series
-    pn_all <- meta$panel[match(all_k, meta$k)]; NC1 <- 4; nr1 <- ceiling(length(pn_all) / NC1)
+    pn_all <- meta$panel[match(all_k, meta$k)]; NC1 <- 3; nr1 <- ceiling(length(pn_all) / NC1)
     pl1 <- lapply(seq_along(pn_all), function(i) panel_plot(D, O, pn_all[i], if(i %% NC1 == 1) "Biomass (t/km\u00b2)" else "", if(i > length(pn_all) - NC1) "Year" else ""))
-    finish(wrap_plots(pl1, ncol = NC1), "Fig_fits_regional_adult_series_with_map.png", nr1, NC1)
+    finish(wrap_plots(c(pl1, list(pm)), ncol = NC1), "Fig_fits_regional_adult_series_with_map.png", ceiling((length(pl1) + 1) / NC1), NC1)   # the map takes the empty cell
     message("saved Fig_fits_regional_adult_series_with_map.png (", length(ks_reg), " regional + ", length(ks_dom), " whole-domain series)")
     # version 2: + one panel per stanza after each series (no empty facets: shorter rows are padded with blank space)
     if(MAKE_STANZA_VARIANT) {

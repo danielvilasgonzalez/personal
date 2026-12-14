@@ -42,3 +42,15 @@ region_ts <- plot_region_timeseries_grid(
   show_ensemble = TRUE, ensemble_style = "lines", palette = "plasma",     # every selected model as a thin line coloured by its NLL
   ens_mode = "quantile", keep_fitness_quantile = q_keep,
   ensemble_max_folders = sum(ga_runs$exists), plots_dir = file.path(PLOTS, "ts"))
+
+# compact version for an A4 page (printed size, about 8 pt text): map + 6 panels in 3 columns, legend in the free cell, NLL bar on the right
+PRINT_WIDTH <- 7.5      # inches: 7.5 = page width with small margins, 6.3 = A4 portrait with 2.5 cm margins
+region_ts_print <- plot_region_timeseries_grid(
+  ga_runs = ga_runs, species_pattern = "gag 0", init_run_dir = BASE_RUN,
+  region_mask = age0_regions, region_attributes = region_attrs, obs = obs,
+  domain_obs_pattern = "FWCNMFS", map_show_land = TRUE,
+  extent_csv = file.path(BASE_RUN, "EcospaceMapBiomass-gag 0.csv"),
+  show_ensemble = TRUE, ensemble_style = "lines", palette = "plasma",
+  ens_mode = "quantile", keep_fitness_quantile = q_keep,
+  ensemble_max_folders = sum(ga_runs$exists), plots_dir = file.path(PLOTS, "ts"),
+  base_size = 9, print_width = PRINT_WIDTH, dpi = 300, png_file = "region_timeseries_gag_0_A4.png")
