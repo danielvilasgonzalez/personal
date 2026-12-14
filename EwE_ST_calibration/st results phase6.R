@@ -25,11 +25,11 @@
 #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 #USER INPUT------------------------------------------------------------------------------------
-RUN      <- Sys.getenv("EWE_RUN",  "/Users/daniel/Work/ST_calibration/phase6_ga01")
+RUN      <- Sys.getenv("EWE_RUN",  file.path(path.expand("~"), "Work/ST_calibration/phase6_ga01"))
 LABEL    <- "ga01"
-REPO_DIR <- Sys.getenv("EWE_REPO", "/Users/daniel/Documents/GitHub/personal/EwE_ST_calibration")
-R4_DIR   <- Sys.getenv("EWE_R4",   "/Users/daniel/Documents/GitHub/R4EwE")                 # R4EwE source (or install the package)
-SDM_DIR  <- Sys.getenv("EWE_SDM",  "/Users/daniel/Documents/GitHub/GFISHER/output/maps/GFISHER/5min/maxn_sdmTMB/mice")   # sdmTMB maps used by the GA
+REPO_DIR <- Sys.getenv("EWE_REPO", file.path(path.expand("~"), "Documents/GitHub/personal/EwE_ST_calibration"))
+R4_DIR   <- Sys.getenv("EWE_R4",   file.path(path.expand("~"), "Documents/GitHub/R4EwE"))                 # R4EwE source (or install the package)
+SDM_DIR  <- Sys.getenv("EWE_SDM",  file.path(path.expand("~"), "Documents/GitHub/GFISHER/output/maps/GFISHER/5min/maxn_sdmTMB/mice"))   # sdmTMB maps used by the GA
 SPATIAL_WEIGHT <- 15
 N_ENS    <- 370                                      # all final-generation models (ENS_PROP = 1; was 296 = best 80%)
 ENS_PROP <- 1                                        # all 370 final-generation models (models with NLL <= this quantile of the final population)
