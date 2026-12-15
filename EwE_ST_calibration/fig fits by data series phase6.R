@@ -29,19 +29,21 @@ NLL_COL_QUANTILE <- 0.95  # colour scale of the NLL is capped at this quantile o
 #   "noise"       NLL within ENS_Z x sqrt(2) x NOISE_SD of the best model: not distinguishable from the best given the evaluation noise
 #   "quantile"    best ENS_Q fraction of the final population (ABC-style tolerance defined as a quantile of the distances)
 #   "improvement" models that recover at least (1 - ENS_FRAC) of the NLL improvement of the best model over the baseline (NLL <= best + ENS_FRAC x (baseline - best))
-ENS_HM_CUT <- "tukey"; ENS_RULE <- "hm"; ENS_FRAC <- 0.10; ENS_Q <- 0.50; ENS_WEIGHT_MODE <- "tempered"; ENS_ESS_FRAC <- 0.5   # best 50% of the 370 final-generation models by NLL (all better than the baseline), averaged with tempered NLL weights (effective number = 50% of the kept models); "quantile"/"baseline"/"improvement" cut-offs are still available; keep the same values in the gag-0 script
+ENS_HM_CUT <- "tukey"; ENS_RULE <- if(exists("ENS_RULE_OVERRIDE")) ENS_RULE_OVERRIDE else "hm";   # "hm" = filtered models (better than the baseline, outliers removed); "all" = all final-generation models
+   ENS_FRAC <- 0.10; ENS_Q <- 0.50; ENS_WEIGHT_MODE <- "tempered"; ENS_ESS_FRAC <- 0.5   # best 50% of the 370 final-generation models by NLL (all better than the baseline), averaged with tempered NLL weights (effective number = 50% of the kept models); "quantile"/"baseline"/"improvement" cut-offs are still available; keep the same values in the gag-0 script
     ENS_Z <- 3; NOISE_SD <- 20   # NOISE_SD = pooled SD of repeated evaluations of the same parameter set
 MAKE_REGIONS_SEPARATE <- FALSE   # supplement: each region and each survey footprint on its own map (not needed with the factorised region map)
 MAKE_STANZA_FACETS <- TRUE   # supplement: observed and predicted biomass (and catch, F) by stanza / functional group, same ensemble as the by-series figures
 DISPLAY_CAP <- FALSE   # TRUE = drop predictions above 1.5 x the largest observation (reference) of a panel when drawing; FALSE = draw everything (the models drawn are already filtered)
 MAKE_SUPPLEMENT_ALL_GROUPS <- TRUE   # reads 371 small csv files (about a minute)
-ENS_WEIGHTS <- TRUE                  # weight the ensemble mean by the improvement over the baseline (FALSE = equal weights)
+ENS_WEIGHTS <- FALSE                 # weight the ensemble mean by the improvement over the baseline (FALSE = equal weights)
 MAKE_STANZA_VARIANT <- FALSE         # TRUE also makes a version with one prediction-only panel per stanza (no observations; reads the regional biomass of every run)
 MAKE_REGIONAL_ADULTS_MAP <- TRUE     # regional adult series + map of the regions (fast)
 MAKE_REGION_ADULTS <- TRUE           # adult gag, one facet per region (17 x 371 small csv files, a few minutes)
 
 suppressPackageStartupMessages(library(ggplot2))
-OUT <- file.path(RUN, "plots_R", "ts"); dir.create(OUT, showWarnings = FALSE, recursive = TRUE)
+ENS_SUF <- if(ENS_RULE == "all") "_all_models" else "_filtered_models"   # added to the file names of the ensemble figures
+OUT <- file.path(RUN, "plots_R", if(ENS_RULE == "all") "ts_all_models" else "ts"); dir.create(OUT, showWarnings = FALSE, recursive = TRUE)
 COL_BEST <- "#0072B2"
 
 #plotting functions (same look as the faceted biomass figures: dashed grey grid, bold titles, plasma NLL colour bar on the right,
@@ -55,16 +57,17 @@ nll_scale <- function(nll, bar_height) {
                                                  ticks.colour = "black", frame.colour = "black", frame.linewidth = 0.6, title.theme = element_text(size = 12, face = "bold"),
                                                  label.theme = element_text(size = 9)))
 }
-ref_legend <- function(median_label = MED_LABEL, sc = 1) {   # (the grey line is the MEAN of the drawn models)
+ref_legend <- function(median_label = MED_LABEL, sc = 1, nrow = 1) {   # (the grey line is the MEAN of the drawn models)
   df <- expand.grid(x = c(1, 2), line = c("Baseline model", "Best model", median_label), stringsAsFactors = FALSE); df$y <- 1
   cols <- c("Baseline model" = "black", "Best model" = COL_BEST); cols[median_label] <- "grey30"
   lts <- c("Baseline model" = "22", "Best model" = "22"); lts[median_label] <- "solid"
   th_leg <- theme_void() + theme(legend.position = "bottom", legend.text = element_text(size = 10 * sc * (if(sc != 1) 0.85 else 1)), legend.margin = margin(0, 0, 0, 0),
                                  legend.key.width = grid::unit(if(sc != 1) max(0.72 * sc, 1.0) else 1.6, "cm"))
-  if(utils::packageVersion("ggplot2") >= "3.5.0") th_leg <- th_leg + theme(legend.key.spacing.x = grid::unit(0.8, "cm"))
+  if(utils::packageVersion("ggplot2") >= "3.5.0") th_leg <- th_leg + theme(legend.key.spacing.x = grid::unit(if(sc != 1) 0.35 else 0.8, "cm"))
+  if(nrow > 1) th_leg <- th_leg + theme(legend.key.height = grid::unit(0.4, "cm"), legend.key.spacing.y = grid::unit(0, "cm"))   # rows of line types close together
   src <- ggplot(df, aes(x, y, colour = line, linetype = line)) + geom_line(linewidth = 0.85 * sc) +
     scale_colour_manual(values = cols, name = NULL, breaks = names(cols)) + scale_linetype_manual(values = lts, name = NULL, breaks = names(cols)) +
-    th_leg + guides(colour = guide_legend(nrow = 1, override.aes = list(linewidth = 1.5 * sc)), linetype = guide_legend(nrow = 1))
+    th_leg + guides(colour = guide_legend(nrow = nrow, override.aes = list(linewidth = 1.5 * sc)), linetype = guide_legend(nrow = nrow))
   g <- ggplotGrob(src); gi <- which(vapply(g$grobs, function(x) inherits(x, "gtable") && x$name == "guide-box", logical(1)))
   patchwork::wrap_elements(full = g$grobs[[gi[1]]], clip = FALSE)
 }
@@ -85,8 +88,14 @@ plot_by_panel <- function(d, obs = NULL, nll, ncol = 3, ylab = "", fig_height = 
     geom_line(data = d[d$model == "m1", ], aes(year, pred), colour = COL_BEST, linewidth = 0.85 * sc, linetype = "22")
   if(!is.null(obs)) p <- p + (if(sc != 1) geom_point(data = obs, aes(year, obs), shape = 0, colour = "black", size = (if(sc < 2) 1.3 else 1.8) * sc, stroke = (if(sc < 2) 0.5 else 1)) else geom_point(data = obs, aes(year, obs), shape = 21, fill = "white", colour = "black", size = 2.0, stroke = 0.8))
   lab <- data.frame(panel = levels(d$panel), label = ifelse(grepl("^\\.pad", levels(d$panel)), "", levels(d$panel)), stringsAsFactors = FALSE); lab$panel <- factor(lab$panel, levels = levels(d$panel))
-  if(square_key) lab$label <- ifelse(lab$label == "", "", paste0("\u25A1 ", lab$label))   # open-square key = observations, as in the age-0 figure
-  p <- p + geom_text(data = lab, aes(x = -Inf, y = Inf, label = label), hjust = -0.03, vjust = 1.2, size = label_size, fontface = if(sc != 1) "plain" else "bold", lineheight = 0.95) +
+  if(square_key) {   # open-square key = observations: a larger square drawn over the first line, the label (same indent on every line) sits on a translucent white box
+    sym <- lab[lab$label != "", ]; sym$label <- " \u25A1"
+    lab$label <- ifelse(lab$label == "", "", paste0("        ", gsub("\n", "\n        ", lab$label)))
+    p <- p + geom_label(data = lab[lab$label != "", ], aes(x = -Inf, y = Inf, label = label), hjust = 0, vjust = 1, size = label_size, fontface = "plain", lineheight = 0.95,
+                        fill = scales::alpha("white", 0.8), label.size = 0, label.r = grid::unit(0, "pt"), label.padding = grid::unit(2, "pt")) +
+         geom_text(data = sym, aes(x = -Inf, y = Inf, label = label), hjust = 0, vjust = 0.95, size = label_size * 1.7, fontface = "plain")
+  }
+  p <- p + (if(square_key) NULL else geom_text(data = lab, aes(x = -Inf, y = Inf, label = label), hjust = -0.03, vjust = 1.2, size = label_size, fontface = if(sc != 1) "plain" else "bold", lineheight = 0.95)) +
     facet_wrap(~ panel, ncol = ncol, scales = "free_y", drop = FALSE) + (if(is.null(colour_scale)) nll_scale(nll, bar_height = 0.8 * fig_height) else colour_scale) +
     scale_x_continuous(expand = c(0, 0)) + scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.25))) +
     labs(x = "Year", y = ylab) +
@@ -177,7 +186,7 @@ WTS <- if(ENS_WEIGHTS && is.finite(nll_of[["base"]])) { nn <- nll_of[-1]
          message("weights '", ENS_WEIGHT_MODE, "': effective number of models = ", round(sum(w)^2 / sum(w^2), 1), " of ", length(w), if(ENS_WEIGHT_MODE == "tempered") paste0(" (T = ", round(temper_T(nn, ENS_ESS_FRAC), 1), ")") else "")
          w / sum(w) } else NULL
 if(!is.null(WTS)) message("weighted mean: effective number of models = ", round(sum(WTS)^2 / sum(WTS^2), 1), " of ", length(WTS))
-MED_LABEL <- if(!is.null(WTS)) "Weighted ensemble mean" else if(ENS_RULE == "all") "Ensemble mean (all final models)" else "Ensemble mean"
+MED_LABEL <- if(!is.null(WTS)) "Ensemble mean" else if(ENS_RULE == "all") "Ensemble mean" else "Ensemble mean"
 message("ensemble rule '", ENS_RULE, "': ", length(keep_m) - 1, " of ", nrow(runs), " final-generation models drawn")
 write.csv(data.frame(model = names(nll_of)[-1], NLL = unname(nll_of[-1]), weight = if(is.null(WTS)) NA_real_ else unname(WTS)), file.path(OUT, "ensemble_members.csv"), row.names = FALSE)   # read by the gag-0 figure script
 
@@ -228,12 +237,12 @@ make_fig <- function(ks, file, ylab) {
 ylabs <- c(biomass = "Biomass (scale of the data series)", catch = "Catch (scale of the data series)", F = "Fishing mortality (1/year)")
 for(sp in unique(meta$species)) for(v in c("biomass", "catch", "F")) {
   ks <- meta$k[meta$species == sp & meta$var == v]
-  make_fig(ks, paste0("Fig_fits_by_series_", gsub(" ", "_", sp), "_", v, ".png"), ylabs[[v]])
+  make_fig(ks, paste0("Fig_fits_by_series_", gsub(" ", "_", sp), "_", v, ENS_SUF, ".png"), ylabs[[v]])
 }
 
 #2. adult gag series, no map---------------------------------------------------------------------
 ks_ad <- meta$k[meta$species == "gag" & meta$var == "biomass" & !grepl("AGE0", meta$series)]
-make_fig(ks_ad, "Fig_fits_by_series_gag_biomass_adults.png", ylabs[["biomass"]])
+make_fig(ks_ad, paste0("Fig_fits_by_series_gag_biomass_adults", ENS_SUF, ".png"), ylabs[["biomass"]])
 
 #shared helpers for the model-output folders (baseline + the 370 members)-------------------------
 member_dir <- function(cmd) {
@@ -256,7 +265,7 @@ if(MAKE_SUPPLEMENT_ALL_GROUPS) {
   ref <- tapply(B$pred[B$model %in% c("base", "m1")], B$panel[B$model %in% c("base", "m1")], max, na.rm = TRUE)
   B$pred_all <- B$pred; cap <- 1.5 * ref[as.character(B$panel)]; B$pred[DISPLAY_CAP & is.finite(cap) & B$pred > cap] <- NA   # dropped, not clipped
   nr <- ceiling(nlevels(B$panel) / 5); H <- 2.1 * nr + 1.0
-  assemble(plot_by_panel(B, NULL, nll_of[-1], ncol = 5, ylab = "Biomass (t/km\u00b2)", fig_height = H, label_size = 3.1), "Fig_S_all_group_biomass_by_NLL.png", 15, H)
+  assemble(plot_by_panel(B, NULL, nll_of[-1], ncol = 5, ylab = "Biomass (t/km\u00b2)", fig_height = H, label_size = 3.1), paste0("Fig_S_all_group_biomass_by_NLL", ENS_SUF, ".png"), 15, H)
   message("saved Fig_S_all_group_biomass_by_NLL.png (", nlevels(B$panel), " groups)")
 }
 
@@ -280,7 +289,7 @@ if(MAKE_REGION_ADULTS) {
   R$pred_all <- R$pred; cap <- 1.5 * ref[as.character(R$panel)]; R$pred[DISPLAY_CAP & is.finite(cap) & R$pred > cap] <- NA
   NC <- 5; nr <- ceiling(nlevels(R$panel) / NC); H <- 2.3 * nr + 1.0
   assemble(plot_by_panel(R, NULL, nll_of[-1], ncol = NC, ylab = "Adult gag biomass (t/km\u00b2)", fig_height = H, label_size = 2.9),
-           "Fig_fits_gag_adults_by_region.png", 15, H)
+           paste0("Fig_fits_gag_adults_by_region", ENS_SUF, ".png"), 15, H)
   message("saved Fig_fits_gag_adults_by_region.png (", nlevels(R$panel), " regions)")
 }
 
@@ -302,8 +311,8 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
                              if(length(pcs) == 0) pcs <- as.integer(th$Poolcode[j]); sort(unique(as.integer(pcs[!is.na(pcs)]))) }
     ks_reg <- has_obs(ks_reg); ks_dom <- has_obs(ks_dom); all_k <- c(ks_reg, ks_dom)
     fit_lim <- .nll_limits(nll_of[-1], NLL_COL_QUANTILE); csc <- .nll_scale(fit_lim, "plasma")      # same colour scale as the age-0 region figure
-    FIG_W <- 7.5; BS <- 9.5; SC <- BS / 10   # figure drawn at its printed size (width in inches, text about 8 to 9 pt), so it can be placed at 100% in an A4 document (usable width about 6.3 in portrait: use FIG_W <- 6.3)
-    bar <- .nll_bar_plot(fit_lim, "plasma", base_size = BS, title_size = BS * 1.05, axis_title_size = BS, axis_text_size = BS * 0.8, border_colour = "black")
+    FIG_W <- 6.3; BS <- 9; SC <- BS / 10   # figure drawn at its printed size (width in inches, text about 8 to 9 pt), so it can be placed at 100% in an A4 document (usable width about 6.3 in portrait: use FIG_W <- 6.3)
+    bar <- .nll_bar_plot(fit_lim, "plasma", base_size = BS, title_size = BS * 1.05, axis_title_size = BS, axis_text_size = BS * 0.8, border_colour = "grey20")
     D <- long_for(all_k); O <- obs_for(all_k)
     ymx <- tapply(O$obs, O$panel, max, na.rm = TRUE); D$pred_all <- D$pred   # no display cap here: the models drawn are those better than the baseline
     panel_plot <- function(d, o, pn, ylab, xlab) {
@@ -312,12 +321,12 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
       pt <- strsplit(pn, "\n")[[1]]
       rtxt <- if(grepl("^region", pt[3])) paste(lab_of[as.character(as.integer(strsplit(sub("^region ", "", pt[3]), ", ")[[1]]))], collapse = ", ") else "WFS"   # region names, not numbers; whole domain = WFS
       kk <- meta$k[match(pn, meta$panel)]; stz <- group_lab[pool_of(kk)]; stz <- paste(c(stz[1], sub("^gag ", "", stz[-1])), collapse = ", ")   # stanzas of the series: "gag 1, 2, 3, 4, 5+"
-      wrap_us <- function(x, w = 34) { pr <- strsplit(x, "_")[[1]]; ln <- character(); cur <- ""; for(q in pr) { cd <- if(cur == "") q else paste0(cur, "_", q); if(nchar(cd) > w && cur != "") { ln <- c(ln, paste0(cur, "_")); cur <- q } else cur <- cd }; paste(c(ln, cur), collapse = "\n") }
+      wrap_us <- function(x, w = 21) { pr <- strsplit(x, "_")[[1]]; ln <- character(); cur <- ""; for(q in pr) { cd <- if(cur == "") q else paste0(cur, "_", q); if(nchar(cd) > w && cur != "") { ln <- c(ln, paste0(cur, "_")); cur <- q } else cur <- cd }; paste(c(ln, cur), collapse = "\n") }
       nm <- pt[1]; if(grepl("^GAG_age[0-9]+_biomass$", nm)) { a <- as.integer(gsub("\\D", "", nm)); nm <- paste0("GAG_age", if(a >= 6) "5+" else a - 1, "_biomass") }   # age labels of the model: age 2 = gag 1, ..., age 6 = 5+
-      new_pn <- paste(wrap_us(nm), paste(strwrap(rtxt, 36), collapse = "\n"), sep = "\n")          # inside the panel: series name + regions (wrapped); on top: the stanzas
+      new_pn <- paste(wrap_us(nm), paste(strwrap(rtxt, 25), collapse = "\n"), sep = "\n")          # inside the panel: series name + regions (wrapped); on top: the stanzas
       dd$panel <- factor(new_pn, levels = new_pn); if(!is.null(oo)) oo$panel <- factor(new_pn, levels = new_pn)
       plot_by_panel(dd, oo, nll_of[-1], ncol = 1, ylab = ylab, fig_height = 4, label_size = 0.7 * BS / 2.845, colour_scale = csc, sc = SC, square_key = TRUE) +
-        scale_x_continuous(breaks = c(1990, 2005, 2020), expand = c(0, 0)) + labs(x = xlab, title = stz) + theme(legend.position = "none", plot.title = element_text(face = "bold", size = BS * 1.05, colour = "black", margin = margin(0, 0, 1, 0)),
+        scale_x_continuous(breaks = c(1990, 2005, 2020), expand = c(0, 0)) + (if(ADULT_UNITS == "t") scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.25)), labels = scales::label_number(scale_cut = scales::cut_short_scale())) else NULL) + labs(x = xlab, title = stz) + theme(panel.grid.minor = element_line(colour = "grey80", linetype = "dashed", linewidth = 0.25), legend.position = "none", aspect.ratio = 1, plot.title = element_text(face = "bold", size = BS * 1.05, colour = "black", margin = margin(0, 0, 1, 0)),
               plot.margin = margin(1, 3, 1, 1), axis.title.y = if(ylab == "") element_blank() else element_text(size = BS, face = "bold", margin = margin(0, 2, 0, 0)),
               axis.title.x = if(xlab == "") element_blank() else element_text(size = BS, face = "bold", margin = margin(2, 0, 0, 0)))   # minimal space around each panel
     }
@@ -327,6 +336,19 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
     used <- sort(unique(unlist(lapply(ks_reg, reg_of)))); used <- used[used > 0]
     rmask$value[!is.na(rmask$value) & rmask$value > 0 & !(rmask$value %in% used)] <- 0   # regions that are not used are drawn as unsampled water
     lab_of <- setNames(as.character(areas$NAME), as.character(areas$ID))
+    # units of the adult figure: "t" = tonnes (density x area of the regions of the series; whole-domain series x all water cells, as in the age-0 figure), "t/km2" = density
+    ADULT_UNITS <- "t"
+    if(ADULT_UNITS == "t") {
+      a_km2 <- setNames(areas$AREA_KM2, as.character(areas$ID)); dom_km2 <- sum(areas$AREA_KM2[areas$ID >= 0])
+      # only the whole-domain series are densities (t/km2) and become tonnes; the regional series are survey indices and are left as drawn
+      fac <- vapply(all_k, function(k) if(k %in% ks_dom) dom_km2 else 1, 1); names(fac) <- meta$panel[match(all_k, meta$k)]
+      fD <- unname(fac[as.character(D$panel)]); fD[is.na(fD)] <- 1      # unmatched panel names: leave as drawn (never turn values into NA)
+      fO <- unname(fac[as.character(O$panel)]); fO[is.na(fO)] <- 1
+      message("panels matched to a conversion factor: ", sum(as.character(D$panel) %in% names(fac)), " of ", nrow(D), " rows")
+      D$pred <- D$pred * fD; if("pred_all" %in% names(D)) D$pred_all <- D$pred_all * fD; O$obs <- O$obs * fO
+      message("adult series converted to tonnes (area of the regions of each series, whole domain = ", round(dom_km2), " km2)")
+    }
+    ylab_adult <- if(ADULT_UNITS == "t") "Biomass (t)" else "Biomass (t/km\u00b2)"; ylab_reg <- ylab_adult   # same y title on every row (regional series are on the survey-index scale; see Methods)
     reg_levels <- sort(unique(lab_of[as.character(used)])); reg_cols <- .region_color_palette(reg_levels, "custom")
     reg_cols[reg_cols == "#FFFFB3"] <- "#E8A33D"
     ext_csv <- file.path(RUN, "output/run_base", "EcospaceMapBiomass-gag 0.csv")     # cells with predictions: the outline is the study area (West Florida Shelf), not the coast
@@ -348,8 +370,8 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
     reg_in_use <- intersect(lab_of[as.character(used)], names(reg_cols)); reg_in_use <- reg_in_use[!duplicated(reg_in_use)]
     rl_src <- ggplot(data.frame(x = 1, y = 1, region = factor(reg_in_use, levels = reg_in_use)), aes(x, y, fill = region)) + geom_tile() +
       scale_fill_manual(values = reg_cols[reg_in_use], name = NULL) + theme_void(base_size = BS) +
-      theme(legend.position = "bottom", legend.text = element_text(size = BS * 0.85), legend.title = element_text(size = BS * 0.9), legend.key.size = grid::unit(0.35, "cm"),
-            legend.margin = margin(0, 0, 0, 0)) + guides(fill = guide_legend(nrow = 2, title = NULL))
+      theme(legend.position = "bottom", legend.text = element_text(size = BS * 0.85), legend.title = element_text(size = BS * 0.9), legend.key.size = grid::unit(0.3, "cm"), legend.key.spacing.x = grid::unit(0.25, "cm"), legend.key.spacing.y = grid::unit(0.05, "cm"),
+            legend.margin = margin(0, 0, 0, 0)) + guides(fill = guide_legend(nrow = 4, title = NULL))
     rl_g <- ggplotGrob(rl_src); rl_i <- which(vapply(rl_g$grobs, function(x) inherits(x, "gtable") && x$name == "guide-box", logical(1)))
     region_leg <- if(length(rl_i) > 0) patchwork::wrap_elements(full = rl_g$grobs[[rl_i[1]]], clip = FALSE) else NULL
     # supplementary figure: every region of the adult series drawn on its own (cells of that code only) + the footprint of each survey, to check where they overlap
@@ -366,16 +388,16 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
     message("saved Fig_S_adult_series_regions_separately.png (", length(sp), " maps)")
     }
     finish <- function(grid, file, nr, ncp) {
-      fig <- (grid | bar) + plot_layout(widths = c(ncp, 0.12)); u <- FIG_W / (ncp + 0.12); H <- u * nr * 1.0 + 0.1     # panels and the map in a 3 x 3 grid, NLL bar on the right
+      fig <- (grid | bar) + plot_layout(widths = c(ncp, 0.12)); u <- FIG_W / (ncp + 0.12); H <- u * nr * 1.0 - 0.1     # panels and the map in a 3 x 3 grid, NLL bar on the right
       # strip under the grid: region legend (two rows, no title) under the map in the bottom-left cell; line legend only under the two right-hand columns
-      bottom <- (region_leg | ref_legend(sc = SC) | patchwork::plot_spacer()) + plot_layout(widths = c(1, ncp - 1, 0.12))
-      full <- fig / bottom + plot_layout(heights = c(H, 0.6))
-      ggsave(file.path(OUT, file), full, width = FIG_W, height = H + 0.6, dpi = 300, limitsize = FALSE)
+      bottom <- (patchwork::plot_spacer() | region_leg | ref_legend(sc = SC, nrow = 3) | patchwork::plot_spacer()) + plot_layout(widths = c(0.12, 0.88, ncp - 1, 0.12))
+      full <- fig / bottom + plot_layout(heights = c(H, 0.7))
+      ggsave(file.path(OUT, file), full, width = FIG_W, height = H + 0.7, dpi = 300, limitsize = FALSE)
     }
     # version 1: one facet per observed data series
     pn_all <- meta$panel[match(all_k, meta$k)]; NC1 <- 3; nr1 <- ceiling(length(pn_all) / NC1)
-    pl1 <- lapply(seq_along(pn_all), function(i) panel_plot(D, O, pn_all[i], if(i %in% c(1, 4)) "Biomass (t/km\u00b2)" else "", if(i >= length(pn_all) - 1) "Year" else ""))   # map sits bottom-left, so y labels on panels 1 and 4, x labels on the last two
-    n1 <- length(pl1); finish(wrap_plots(c(pl1[seq_len(n1 - NC1 + 1)], list(pm), pl1[(n1 - NC1 + 2):n1]), ncol = NC1), "Fig_fits_regional_adult_series_with_map.png", ceiling((n1 + 1) / NC1), NC1)   # the map takes the bottom-left cell, the last panels sit to its right
+    pl1 <- lapply(seq_along(pn_all), function(i) panel_plot(D, O, pn_all[i], if(i == 1) ylab_reg else if(i == 4) ylab_adult else "", if(i >= length(pn_all) - 1) "Year" else ""))   # map sits bottom-left, so y labels on panels 1 and 4, x labels on the last two
+    n1 <- length(pl1); finish(wrap_plots(c(pl1[seq_len(n1 - NC1 + 1)], list(pm), pl1[(n1 - NC1 + 2):n1]), ncol = NC1), paste0("Fig_fits_regional_adult_series_with_map", ENS_SUF, ".png"), ceiling((n1 + 1) / NC1), NC1)   # the map takes the bottom-left cell, the last panels sit to its right
     message("saved Fig_fits_regional_adult_series_with_map.png (", length(ks_reg), " regional + ", length(ks_dom), " whole-domain series)")
     # version 2: + one panel per stanza after each series (no empty facets: shorter rows are padded with blank space)
     if(MAKE_STANZA_VARIANT) {
@@ -401,7 +423,7 @@ if(MAKE_REGIONAL_ADULTS_MAP) {
         for(j in seq_len(NCP - 1 - length(pcs))) items[[length(items) + 1]] <- plot_spacer()
       }
       for(j in seq_along(ks_dom)) items[[length(items) + 1]] <- pnl(D, O, meta$panel[meta$k == ks_dom[j]], j == 1, j > length(ks_dom) - NCP)
-      finish(wrap_plots(items, ncol = NCP), "Fig_fits_regional_adult_series_with_map_by_stanza.png", length(ks_reg) + ceiling(length(ks_dom) / NCP), NCP)
+      finish(wrap_plots(items, ncol = NCP), paste0("Fig_fits_regional_adult_series_with_map_by_stanza", ENS_SUF, ".png"), length(ks_reg) + ceiling(length(ks_dom) / NCP), NCP)
       message("saved Fig_fits_regional_adult_series_with_map_by_stanza.png")
     }
   }
@@ -415,10 +437,10 @@ if(MAKE_STANZA_FACETS) {
   ga_runs <- resolve_run_dirs(read_ga_runs(file.path(RUN, "results", paste0("final_ga_runs_", LABEL, ".csv"))), gen_dir = DATA_DIR)
   obs_s <- read_ewe_timeseries(file.path(RUN, "inputs/ts_mice_v5_discards_ecospace_regions_sedar105.csv"))
   sel <- ga_runs[round(ga_runs$fitness, 6) %in% round(nll_of[-1], 6), , drop = FALSE]; ne <- sum(sel$exists)
-  message("stanza figures: ", ne, " models; weights = tempered NLL weights (effective number = ", round(ENS_ESS_FRAC * 100), "% of the models)")
-  common <- list(obs = obs_s, ga_runs = sel, init_run_dir = BASE_RUN, species_patterns = c("gag", "red grouper"), ens_mode = "aic", keep_fitness_quantile = 1, top_n = nrow(sel),
-                 target_ess = ENS_ESS_FRAC * ne, max_candidates = 1000, palette = "plasma", alpha = 0.55, line_width = 0.3, show_mean = TRUE, ylim_from_obs = FALSE,
-                 text_scale = 1.4, plots_dir = OUT)
+  message("stanza figures: ", ne, " models; equal weights (rule '", ENS_RULE, "')")
+  common <- list(obs = obs_s, ga_runs = sel, init_run_dir = BASE_RUN, species_patterns = c("gag", "red grouper"), ens_mode = "quantile", keep_fitness_quantile = 1, top_n = nrow(sel),
+                 max_candidates = 1000, palette = "plasma", alpha = 0.55, line_width = 0.3, show_mean = TRUE, ylim_from_obs = FALSE,
+                 text_scale = 1.4, plots_dir = OUT, file_tag = if(ENS_RULE == "all") "all_models" else "filtered_models")
   do.call(plot_ga_ensemble_faceted, c(common, list(vars = "Biomass", combine_species = TRUE, width = 10, height = 13.5, file_suffix = "_by_stanza_both")))   # gag + red grouper biomass in one figure
   do.call(plot_ga_ensemble_faceted, c(common, list(vars = c("Biomass", "Catch", "F"), file_suffix = "_by_stanza")))                                           # per species: biomass, catch, F
 }

@@ -1735,7 +1735,7 @@ compare_best_vs_ensemble_mean <- function(ga_runs, vars = c("Biomass", "Catch", 
     .theme_bw(base_size = base_size) +
     ggplot2::theme(
       panel.grid = ggplot2::element_blank(),
-      panel.border = ggplot2::element_rect(colour = border_colour, fill = NA, linewidth = 0.6),   # black contour, same as the other colour bars
+      panel.border = ggplot2::element_rect(colour = border_colour, fill = NA, linewidth = 0.55),   # contour = same as the panels
       plot.title = ggplot2::element_text(size = title_size, face = "bold", hjust = 0,
                                          margin = ggplot2::margin(0, 0, 4, 0)),
       # invisible placeholders that reserve exactly the same height as the panels' x axis
@@ -1819,6 +1819,7 @@ plot_ga_ensemble_faceted <- function(obs = NULL,
                                      show_candidates       = TRUE,   # FALSE: only baseline / best / ensemble mean
                                      show_mean             = FALSE,  # TRUE: draw the ensemble mean (equal weights unless ens_mode = "aic")
                                      file_suffix           = "",
+                                     file_tag              = NULL,   # name used in the file name in place of ens_mode (e.g. "all", "filtered")
                                      text_scale            = 1,     # multiplies every text size (panel titles, axes, in-panel legend, bottom legend, NLL bar)
                                      combine_species       = FALSE, # TRUE: all matched species in ONE figure per variable (e.g. gag + red grouper biomass together)
                                      plots_dir             = "plots",
@@ -2178,7 +2179,7 @@ plot_ga_ensemble_faceted <- function(obs = NULL,
       ref_line_colors <- c(ref_line_colors, "Best model" = "#20B2AA")
       ref_line_linetypes <- c(ref_line_linetypes, "Best model" = "22")
       if(ens_mode == "aic" || show_mean){
-        mean_lab <- if(ens_mode == "aic") "Weighted ensemble mean" else "Ensemble mean"
+        mean_lab <- if(ens_mode == "aic") "Ensemble mean" else "Ensemble mean"
         ref_line_labels <- c(ref_line_labels, mean_lab)
         ref_line_colors <- c(ref_line_colors, stats::setNames("grey30", mean_lab))
         ref_line_linetypes <- c(ref_line_linetypes, stats::setNames("solid", mean_lab))
@@ -2236,7 +2237,7 @@ plot_ga_ensemble_faceted <- function(obs = NULL,
                 "have no bottom legend for init/best-fit/ensemble-mean lines.")
       }
       
-      png_file <- file.path(plots_dir, paste0(var, "_ensemble_facet_", safe_name(sp), "_", ens_mode, file_suffix, ".png"))
+      png_file <- file.path(plots_dir, paste0(var, "_ensemble_facet_", safe_name(sp), "_", if(is.null(file_tag)) ens_mode else file_tag, file_suffix, ".png"))
       ggplot2::ggsave(png_file, plot = p, width = width, height = height, dpi = dpi, units = "in")
       
       summary_rows[[length(summary_rows) + 1]] <- data.frame(
@@ -4340,11 +4341,11 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   shown_ids <- suppressWarnings(as.numeric(names(ts_panels))); shown_ids <- shown_ids[!is.na(shown_ids)]
   map_mask <- region_mask   # the map only colours the regions that have a time-series panel; other survey regions are drawn as unsampled water
   map_mask$value[!is.na(map_mask$value) & map_mask$value > 0 & !(map_mask$value %in% shown_ids)] <- 0
-  map_panel <- plot_region_map(map_mask, region_attributes, title = paste0(group_token, " survey regions"), extent_mask = extent_mask,
+  map_panel <- plot_region_map(map_mask, region_attributes, title = "Regions", extent_mask = extent_mask,
                                palette = map_palette, region_colors = region_colors, region_order = panel_region_order,
                                show_land = map_show_land, fixed_aspect = map_fixed_aspect,
                                base_size = base_size, line_scale = if(base_size < 20) 0.4 else 1)
-  map_panel <- map_panel + ggplot2::guides(fill = ggplot2::guide_legend(position = "inside"))
+  map_panel <- map_panel + ggplot2::guides(fill = ggplot2::guide_legend(position = "inside", title = NULL))
   map_panel <- map_panel + ggplot2::theme(
     legend.position.inside = c(0.02, 0.02),
     legend.justification.inside = c(0, 0),
@@ -4434,31 +4435,41 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
     bar_w <- 0.1
     bar <- .nll_bar_plot(fit_lim, palette, base_size = base_size, title_size = base_size * 1.05, axis_title_size = base_size,
                          axis_text_size = base_size * 0.8, border_colour = "black")
-    leg1 <- .ref_line_legend(base_size = base_size, key_cm = 1.0, has_baseline = !is.null(init_run_dir), models = FALSE, nrow = 2,
-                             mean_label = if(!is.null(ga_runs) && "ens_weight" %in% names(ga_runs)) "Weighted ensemble mean" else "Ensemble mean", line_lw = 0.85 * base_size / 10)
+    leg1 <- .ref_line_legend(base_size = base_size * 0.8, key_cm = 0.8, has_baseline = !is.null(init_run_dir), models = FALSE, nrow = 3,
+                             mean_label = if(!is.null(ga_runs) && "ens_weight" %in% names(ga_runs)) "Ensemble mean" else "Ensemble mean", line_lw = 0.85 * base_size / 10)
     lab_nm <- stats::setNames(as.character(region_attributes$NAME), as.character(region_attributes$ID))
     rg_lv <- unique(lab_nm[as.character(shown_ids)]); rg_lv <- rg_lv[!is.na(rg_lv)]
     if(!is.null(panel_region_order)) rg_lv <- c(intersect(panel_region_order, rg_lv), setdiff(rg_lv, panel_region_order))
     rg_col <- if(!is.null(region_colors)) region_colors else .region_color_palette(rg_lv, map_palette)
-    leg2 <- .region_legend(rg_lv, rg_col, base_size = base_size, title = NULL, nrow = 2)   # two rows, no title, under the map
-    map_panel <- map_panel + ggplot2::guides(fill = "none")     # the region colours are in the legend below the map
+    leg2 <- .region_legend(rg_lv, rg_col, base_size = base_size * 0.8, key_cm = 0.3, title = NULL, nrow = length(rg_lv))   # one column, no title, left of the map
+    # the region legend stays INSIDE the map (bottom-left), as in the large figure
     # two columns of panels (3 rows), map in the bottom-left cell, NLL bar on the right of the panels; legend strip: regions under the map, lines legend under the right column only
-    design <- Reduce(c, list(patchwork::area(1, 1, 1, 1), patchwork::area(1, 2, 1, 2), patchwork::area(2, 1, 2, 1), patchwork::area(2, 2, 2, 2),
-                             patchwork::area(3, 1, 3, 1), patchwork::area(3, 2, 3, 2), patchwork::area(4, 1, 4, 1), patchwork::area(4, 2, 4, 2), patchwork::area(1, 3, 3, 3)))
-    grid_p <- patchwork::wrap_plots(c(ordered_panels[1:6], list(map_panel), list(patchwork::plot_spacer()), list(bar)), design = design, widths = c(1, 1, bar_w), heights = c(1, 1, 1, 1.45))
-    bottom <- patchwork::wrap_plots(list(if(is.null(leg2)) patchwork::plot_spacer() else leg2, if(is.null(leg1)) patchwork::plot_spacer() else leg1, patchwork::plot_spacer()), nrow = 1, widths = c(1, 1, bar_w))
-    combined <- grid_p / bottom + patchwork::plot_layout(heights = grid::unit(c(1, 0.55), c("null", "in")))
+    # layout like the large figure but with two columns of time series: map in the left column (rows 1-2, region legend inside it) with the line legend below it,
+    # the six panels in columns 2-3 (3 rows), NLL bar on the right
+    design <- Reduce(c, list(patchwork::area(1, 2, 1, 2), patchwork::area(1, 3, 1, 3), patchwork::area(2, 2, 2, 2), patchwork::area(2, 3, 2, 3),
+                             patchwork::area(3, 2, 3, 2), patchwork::area(3, 3, 3, 3), patchwork::area(1, 1, 2, 1), patchwork::area(3, 1, 3, 1), patchwork::area(1, 4, 3, 4)))
+    # A4 mode: all six panels square and the same size (the map is the only different cell), titles aligned with the panel, y title only in the first column and x title only in the last row (no empty strips between facets)
+    ordered_panels[1:6] <- lapply(seq_len(6), function(i) ordered_panels[[i]] + ggplot2::theme(
+      aspect.ratio = 1, plot.title.position = "panel", plot.margin = ggplot2::margin(1, 3, 0, 1),
+      plot.title = ggplot2::element_text(hjust = 0, margin = ggplot2::margin(b = 2)), axis.text = ggplot2::element_text(colour = "black"),
+      axis.title.y = if(i %% 2 == 1) ggplot2::element_text(face = "bold") else ggplot2::element_blank(),
+      axis.title.x = if(i >= 5) ggplot2::element_text(face = "bold") else ggplot2::element_blank()))
+    map_panel <- map_panel + ggplot2::theme(plot.margin = ggplot2::margin(1, 1, 0, 1), legend.background = ggplot2::element_rect(fill = scales::alpha("white", 0.85), colour = NA))
+    # bottom row: the map takes the left cell (same width as the facets, region legend inside it); the line legend sits in the right cell
+    sp0 <- patchwork::plot_spacer()
+    grid_p <- patchwork::wrap_plots(c(ordered_panels[1:6], list(map_panel), list(if(is.null(leg1)) sp0 else leg1), list(bar)), design = design, widths = c(1.5, 1, 1, bar_w), heights = c(1, 1, 1))
+    combined <- grid_p
   } else if(use_lines){
     # NLL colorbar = a real panel in a 6th column spanning both rows, built with the same
     # title/axis rows as the time-series panels so its box lines up with theirs
     bar <- .nll_bar_plot(fit_lim, palette, base_size = base_size,
                          title_size = base_size * 1.05, axis_title_size = base_size,
-                         axis_text_size = base_size * 0.8, border_colour = "black")   # black contour around the gradient
+                         axis_text_size = base_size * 0.8, border_colour = "grey20")   # same contour as the panels (grey20, 0.55 pt)
     design <- c(design, patchwork::area(1, 6, 2, 6))
     combined <- patchwork::wrap_plots(c(list(map_panel), ordered_panels[seq_len(min(n_panels, 6))], list(bar)),
                                       design = design, widths = c(1, 1, 1, 1, 1, bar_w))
     leg <- .ref_line_legend(base_size = base_size * 0.85, key_cm = 2.6, has_baseline = !is.null(init_run_dir),
-                            models = FALSE, mean_label = if(!is.null(ga_runs) && "ens_weight" %in% names(ga_runs)) "Weighted ensemble mean" else "Ensemble mean", line_lw = 0.85 * base_size / 10)
+                            models = FALSE, mean_label = if(!is.null(ga_runs) && "ens_weight" %in% names(ga_runs)) "Ensemble mean" else "Ensemble mean", line_lw = 0.85 * base_size / 10)
     if(!is.null(leg))
       combined <- (combined / leg) + patchwork::plot_layout(heights = c(1, 0.06))
   } else {
@@ -4474,7 +4485,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   unit_size <- height / 2
   out_width  <- unit_size * (5 + if(use_lines) bar_w else 0)
   out_height <- unit_size * 2 * (if(use_lines) 1.06 else 1)
-  if(!is.null(print_width) && use_lines && n_panels == 6) { out_width <- print_width; out_height <- print_width / (2 + bar_w) * (0.52 * 3 + 0.75) + 0.55 }   # compact layout: 3 x 2 panels + map column + two legend rows
+  if(!is.null(print_width) && use_lines && n_panels == 6) { out_width <- print_width; out_height <- print_width / (3.5 + bar_w) * 1.0 * 3 + 0.1 }   # compact layout: 3 x 2 panels + map column + two legend rows
   ggplot2::ggsave(out_path, plot = combined, width = out_width, height = out_height, dpi = dpi, units = "in")
   message("Wrote ", out_path, " (", n_panels, " panel(s), ",
           round(out_width, 1), "x", round(out_height, 1), "in, 5x2 grid layout, map bigger, no arrows).")
@@ -4597,6 +4608,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   ens_mean_df <- domain_data$ens_mean_df
   ribbon_df   <- domain_data$ribbon_df
   pp <- ggplot2::ggplot()
+  kw <- 0.85 * base_size / 10 / 1.7   # line widths of the WFS panel follow the region panels (mean/best/baseline 0.85 * base_size/10, members 0.3 * base_size/10)
   sub_init <- domain_df[domain_df$run == "init", , drop = FALSE]
   sub_best <- domain_df[domain_df$run == "best-fit", , drop = FALSE]
   if(show_ensemble && !is.null(domain_data$cand_df)){
@@ -4605,15 +4617,15 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
     sub_c$run_folder <- factor(sub_c$run_folder, levels = unique(sub_c$run_folder))
     pp <- pp + ggplot2::geom_line(data = sub_c,
                                   ggplot2::aes(x = year, y = biomass_sum, group = run_folder, colour = fitness),
-                                  linewidth = 0.5, alpha = 0.55)
+                                  linewidth = 0.3 * base_size / 10, alpha = 0.7)
     if(!is.null(ens_mean_df) && nrow(ens_mean_df) > 0)   # mean of the selected models, solid
-      pp <- pp + ggplot2::geom_line(data = ens_mean_df, ggplot2::aes(x = year, y = value), color = "grey15", linewidth = 1.7)
+      pp <- pp + ggplot2::geom_line(data = ens_mean_df, ggplot2::aes(x = year, y = value), color = "grey15", linewidth = 1.7 * kw)
     if(nrow(sub_init) > 0)
       pp <- pp + ggplot2::geom_line(data = sub_init, ggplot2::aes(x = year, y = value),
-                                    color = "black", linewidth = 1.7, linetype = "22")
+                                    color = "black", linewidth = 1.7 * kw, linetype = "22")
     if(nrow(sub_best) > 0)
       pp <- pp + ggplot2::geom_line(data = sub_best, ggplot2::aes(x = year, y = value),
-                                    color = "#20B2AA", linewidth = 1.7, linetype = "22")
+                                    color = "#20B2AA", linewidth = 1.7 * kw, linetype = "22")
     pp <- pp + .nll_scale(domain_data$fit_lim, domain_data$palette)
   } else if(show_ensemble && !is.null(ens_mean_df)){
     # ONLY the AIC-weighted domain-wide mean + its 95% CI ribbon -- black, since this
@@ -4654,7 +4666,11 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   pp <- pp + ggplot2::theme(plot.title = ggplot2::element_text(size = base_size * 0.95, face = "bold",
                                                                hjust = 0.5, margin = ggplot2::margin(b = 0),
                                                                vjust = 0.2),
-                            aspect.ratio = 1)
+                            aspect.ratio = 1,
+                            # same look as the region panels: bold axis titles, black tick text, major grid only
+                            axis.title = ggplot2::element_text(face = "bold"),
+                            axis.text = ggplot2::element_text(colour = "black"),
+                            panel.grid.minor = ggplot2::element_blank())
   # observed-series shape legend placed INSIDE the panel, top-left -- same convention
   # as every region panel in this figure. The init/best-fit LINETYPE legend is dropped
   # entirely here (not just restyled) -- its meaning is identical across every region
