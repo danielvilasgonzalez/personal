@@ -358,7 +358,7 @@ if (RUN_RESCORE) {
   # with weight > 0. Writes plots_R/ts/Fitted_series_rrmse.csv (read by "fig rrmse fitted series phase6.R").
   fit_rows <- which(th$Type %in% c(0, 1, 6, 61, 104) & !is.na(th$Weight) & th$Weight > 0)
   nm_ <- function(x) gsub("\\s+", "_", trimws(gsub('"', "", as.character(x))))
-  pred_all_dir <- function(d){   # predictions of every fitted series, rescaled by q like in the objective (years x series)
+  pred_all_dir <- function(d, raw = FALSE){   # raw = TRUE: predictions BEFORE the q rescaling of the relative series (used for the ratio criterion)   # predictions of every fitted series, rescaled by q like in the objective (years x series)
     regs <- r4(".detect_ecospace_regions")(d, "annual")
     bio <- r4("fn.read_pred_ecospace_wide")(d, "Biomass", "annual", regs, styear, aggregate_by_group = FALSE)
     cth <- r4("fn.read_pred_ecospace_wide")(d, "Catch", "annual", regs, styear, aggregate_by_group = TRUE)
@@ -384,7 +384,7 @@ if (RUN_RESCORE) {
       }
       o <- obs.ts$ts[, j]; o[o <= 0] <- NA; ok <- !is.na(o) & !is.na(p) & p > 0; if(!any(ok)) return(NAv)
       q <- 1; if(!isTRUE(th$Absolute[j])) q <- mean(p[ok]) / mean(o[ok])
-      p / q })
+      if(raw) p else p / q })
   }
   dirs_all <- c(base = file.path(run_dir, "output/run_base"),
                 setNames(vapply(runs$cmd_file, member_dir, character(1)), paste0("m", seq_len(nrow(runs)))))   # every final-generation model, best first
@@ -398,6 +398,25 @@ if (RUN_RESCORE) {
   rr_mat <- function(Ps) sapply(seq_along(fit_rows), function(k){ o <- OBS[, k]; p <- Ps[, k]; ok <- !is.na(o) & !is.na(p)
                                  if(!any(ok)) NA_real_ else sqrt(mean((o[ok] - p[ok])^2)) / mean(o[ok]) })
   RA <- sapply(PA, rr_mat); rownames(RA) <- th$Title[fit_rows]
+  # model stability criteria (RRMSE and ratio of mean predicted to mean observed) for the baseline and every final-generation model, written for "fig model stability phase6.R"
+  ratio_mat <- function(Ps) sapply(seq_along(fit_rows), function(k){ o <- OBS[, k]; p <- Ps[, k]; ok <- !is.na(o) & !is.na(p)
+                                 if(!any(ok)) NA_real_ else mean(p[ok]) / mean(o[ok]) })   # relative series are already rescaled by q (ratio = 1 by construction); absolute series (catch) keep their raw scale
+  RATIO <- sapply(PA, ratio_mat); rownames(RATIO) <- th$Title[fit_rows]
+  # rule 1 of the stability check: annual biomass of EVERY functional group (whole domain, Region 0) relative to its biomass in the first year; smallest and largest ratio over the years, per group and model
+  bio_range <- function(d){
+    L <- tryCatch(readLines(file.path(d, "Ecospace_Annual_Average_Region_0_Biomass.csv")), error = function(e) NULL); if(is.null(L)) return(NULL)
+    k <- grep("^Year,", L)[1]; x <- read.csv(text = L[k:length(L)], check.names = FALSE); b <- as.matrix(x[, -1, drop = FALSE]); b0 <- b[1, ]
+    r <- sweep(b, 2, ifelse(b0 > 0, b0, NA), "/")
+    data.frame(group = colnames(b), min_ratio = apply(r, 2, min, na.rm = TRUE), max_ratio = apply(r, 2, max, na.rm = TRUE), stringsAsFactors = FALSE) }
+  nc_ <- if(.Platform$OS.type == "windows") 1L else (if(exists("N_CORES")) as.integer(N_CORES) else as.integer(Sys.getenv("EWE_CORES", "3")))
+  BR <- if(nc_ > 1L) parallel::mclapply(dirs_all, bio_range, mc.cores = nc_) else lapply(dirs_all, bio_range)
+  BR <- do.call(rbind, lapply(names(BR), function(m) if(is.null(BR[[m]])) NULL else cbind(model = m, BR[[m]])))
+  BR$min_ratio[is.infinite(BR$min_ratio)] <- NA; BR$max_ratio[is.infinite(BR$max_ratio)] <- NA
+  write.csv(BR, file.path(run_dir, "plots_R", "ts", "Model_stability_biomass_ratio_by_group.csv"), row.names = FALSE)
+  write.csv(data.frame(series = rownames(RA), RA, check.names = FALSE), file.path(run_dir, "plots_R", "ts", "Model_stability_rrmse_by_model.csv"), row.names = FALSE)
+  write.csv(data.frame(series = rownames(RATIO), RATIO, check.names = FALSE), file.path(run_dir, "plots_R", "ts", "Model_stability_ratio_by_model.csv"), row.names = FALSE)
+  write.csv(data.frame(series = th$Title[fit_rows], type = th$Type.name[fit_rows], absolute = as.logical(th$Absolute[fit_rows]), weight = th$Weight[fit_rows]),
+            file.path(run_dir, "plots_R", "ts", "Model_stability_series_info.csv"), row.names = FALSE)
   memA <- RA[, 2:(N_RR + 1), drop = FALSE]   # the ENS_PROP ensemble (members are sorted by NLL, m1 = best)
 
   # ---- 3.5 (computed from the predictions above) relative RMSE of the 12 stanza biomass series ----
