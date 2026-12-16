@@ -38,6 +38,8 @@ ENS_PROP <- 1       # all 370 final-generation models (was 0.80 = 296)
 # diagnostics (obs vs predicted for baseline and best, all-models time series, best-vs-mean figure,
 # generation-by-generation best, per-group red tide mortality, response functions by driver, RRMSE).
 EXTRA_PLOTS <- FALSE
+# FALSE = skip the slow spatial figures (paired ensemble maps and the residual maps); everything else is made. Set before sourcing: MAKE_MAPS <- FALSE
+MAKE_MAPS <- if(exists("MAKE_MAPS")) MAKE_MAPS else TRUE
 
 # cores used for the parallel steps (reading the 296 to 370 model folders). Fewer cores = slower but cooler laptop. Change here or set EWE_CORES.
 N_CORES <- if(exists("N_CORES")) N_CORES else as.integer(Sys.getenv("EWE_CORES", "3"))
@@ -266,6 +268,14 @@ if(EXTRA_PLOTS){
 }
 
 ## ---- 5. SPATIAL MAPS, RED TIDE MORTALITY, RESIDUALS --------------------------------------------
+# models of the maps and residuals = the same ensemble as the time-series figures: the filtered models listed in ensemble_members.csv
+# (written by 'fig fits by data series phase6.R'); all final-generation models if ENS_RULE_OVERRIDE is "all" or the file does not exist
+ga_runs_ens <- ga_runs
+.mf <- file.path(PLOTS, "ts", "ensemble_members.csv")
+if(!(exists("ENS_RULE_OVERRIDE") && identical(ENS_RULE_OVERRIDE, "all")) && file.exists(.mf)){
+  .mem <- read.csv(.mf); ga_runs_ens <- ga_runs[round(ga_runs$fitness, 6) %in% round(.mem$NLL, 6), , drop = FALSE]
+  message("maps and residuals: ", sum(ga_runs_ens$exists), " filtered ensemble models (ensemble_members.csv)")
+} else message("maps and residuals: all ", sum(ga_runs$exists), " final-generation models")
 map_root_dir <- DATA_DIR
 all_folders  <- list.dirs(map_root_dir, recursive = FALSE, full.names = TRUE)   # run_base is NOT in here
 message(length(all_folders), " candidate folders")
@@ -273,29 +283,29 @@ n_cores_available <- if(.Platform$OS.type == "unix" && requireNamespace("paralle
   N_CORES else 1
 lon_breaks <- seq(-86, -82, by = 2); lat_breaks <- seq(26, 30, by = 2)
 
-ens_map_summary_aic <- plot_ecospace_ensemble_maps_paired(
-  map_root_dir = map_root_dir, ga_runs = ga_runs, run_folders = all_folders, ens_mode = "quantile",
-  keep_fitness_quantile = ENS_PROP, species_patterns = c("gag", "red grouper"),
-  vars = c("Biomass", "Catch", "F"), variability = NULL, log_scale = TRUE,
-  max_folders = N_CAND, n_cores = n_cores_available, land_mask = land_mask,
-  lon_breaks = lon_breaks, lat_breaks = lat_breaks, stanzas_per_row = 3,
-  barheight = 2.8, barwidth = 0.45, plots_dir = file.path(PLOTS, "spatial"))
-print(ens_map_summary_aic)
-
-ens_map_paired_summary_aic <- plot_ecospace_ensemble_maps_paired(
-  map_root_dir = map_root_dir, ga_runs = ga_runs, run_folders = all_folders, ens_mode = "quantile",
-  keep_fitness_quantile = ENS_PROP, species_patterns = c("gag", "red grouper"),
-  vars = c("Biomass", "Catch", "F"), variability = "cv", log_scale = TRUE,
-  max_folders = N_CAND, n_cores = n_cores_available, land_mask = land_mask,
-  lon_breaks = lon_breaks, lat_breaks = lat_breaks, stanzas_per_row = 2,
-  barheight = 2.8, barwidth = 0.45, plots_dir = file.path(PLOTS, "spatial"))
-print(ens_map_paired_summary_aic)
+if(MAKE_MAPS) {
+# paired maps (gag and red grouper side by side per stanza), mean map only (no CV / quantile maps, which are slow):
+# once with all final-generation models and once with the filtered ensemble (ensemble_members.csv); larger text, E notation on the colour bar when needed
+ga_runs_filt <- if(file.exists(.mf)) ga_runs[round(ga_runs$fitness, 6) %in% round(read.csv(.mf)$NLL, 6), , drop = FALSE] else ga_runs_ens
+for(.set in list(list(runs = ga_runs, tag = "all_models"), list(runs = ga_runs_filt, tag = "filtered_models"))){
+  message("paired maps: ", .set$tag, " (", sum(.set$runs$exists), " models)")
+  ens_map_summary <- plot_ecospace_ensemble_maps_paired(
+    map_root_dir = map_root_dir, ga_runs = .set$runs, run_folders = all_folders, ens_mode = "quantile",
+    keep_fitness_quantile = 1, species_patterns = c("gag", "red grouper"),
+    vars = c("Biomass", "Catch", "F"), variability = NULL, log_scale = TRUE,
+    max_folders = N_CAND, n_cores = n_cores_available, land_mask = land_mask,
+    lon_breaks = lon_breaks, lat_breaks = lat_breaks, stanzas_per_row = 3,
+    barheight = 3.4, barwidth = 0.55, map_base_size = 15, title_size = 22, file_tag = .set$tag,
+    plots_dir = file.path(PLOTS, "spatial"))
+  print(ens_map_summary)
+}
+}
 
 m0_groups <- c(paste0("gag ", c(0:4, "5+")), paste0("red grouper ", c(0:4, "5+")),
                "gag total", "red grouper total")
 if(EXTRA_PLOTS){
   ens_m0_aic <- plot_ecospace_ensemble_m0(
-    map_root_dir = map_root_dir, ga_runs = ga_runs, ens_mode = "quantile",
+    map_root_dir = map_root_dir, ga_runs = ga_runs_ens, ens_mode = "quantile",
     keep_fitness_quantile = ENS_PROP, run_folders = all_folders,
     species_patterns = c("gag", "red grouper"), groups = m0_groups,
     max_folders = N_CAND, plots_dir = file.path(PLOTS, "ts"))
@@ -303,35 +313,48 @@ if(EXTRA_PLOTS){
 }
 
 ens_m0_single <- plot_ecospace_ensemble_m0(
-  map_root_dir = map_root_dir, ga_runs = ga_runs, ens_mode = "quantile",
+  map_root_dir = map_root_dir, ga_runs = ga_runs_ens, ens_mode = "quantile",
   keep_fitness_quantile = ENS_PROP, run_folders = all_folders,
   species_patterns = c("gag", "red grouper"), groups = m0_groups,
   max_folders = N_CAND, single_plot = TRUE, single_plot_uncertainty = TRUE,
   y_lab = expression("Red tide mortality"~(year^{-1})), plots_dir = file.path(PLOTS, "ts"))
 print(ens_m0_single)
 
+if(MAKE_MAPS) {
 resid_faceted_aic <- plot_spatial_residuals_batch(
-  raster_dir = MAXN_DIR, ga_runs = ga_runs, ens_mode = "quantile",
+  raster_dir = MAXN_DIR, ga_runs = ga_runs_ens, ens_mode = "quantile",
   keep_fitness_quantile = ENS_PROP, species_patterns = c("gag", "red grouper"),
   land_mask = land_mask, lon_breaks = lon_breaks, lat_breaks = lat_breaks,
   barheight = 2.8, barwidth = 0.45, facet_ncol = 3, plots_dir = file.path(PLOTS, "residuals"))
 print(resid_faceted_aic)
 
 resid_faceted_older_aic <- plot_spatial_residuals_older_stanzas(
-  raster_dir = MAXN_DIR, ga_runs = ga_runs, ens_mode = "quantile",
+  raster_dir = MAXN_DIR, ga_runs = ga_runs_ens, ens_mode = "quantile",
   keep_fitness_quantile = ENS_PROP, land_mask = land_mask,
   lon_breaks = lon_breaks, lat_breaks = lat_breaks, barheight = 2.8, barwidth = 0.45,
   facet_ncol = 3, plots_dir = file.path(PLOTS, "residuals"))
 print(resid_faceted_older_aic)
 
 # the four maps the GA fitted (gag 2-4, gag 5+, red grouper 3-4, red grouper 5+): one 2 x 2 figure with large text, ensemble mean predictions
-resid_fitted_maps <- plot_spatial_residuals_fitted_maps(
-  raster_dir = MAXN_DIR, sdm_dir = SDM_DIR, ga_runs = ga_runs, keep_fitness_quantile = ENS_PROP, land_mask = land_mask,
-  lon_breaks = lon_breaks, lat_breaks = lat_breaks, max_folders = N_CAND, plots_dir = file.path(PLOTS, "residuals"))
+resid_fitted_maps <- plot_spatial_residuals_fitted_maps(      # manuscript figure: relative residual (error in units of the mean predicted density)
+  raster_dir = MAXN_DIR, sdm_dir = SDM_DIR, ga_runs = ga_runs_ens, keep_fitness_quantile = ENS_PROP, land_mask = land_mask,
+  lon_breaks = lon_breaks, lat_breaks = lat_breaks, max_folders = N_CAND, plots_dir = file.path(PLOTS, "residuals"),
+  value_col = "residual_rel", color_limit = 3)
+resid_fitted_maps_std <- plot_spatial_residuals_fitted_maps(  # supplement: standardised residual (divided by the SD of each map)
+  raster_dir = MAXN_DIR, sdm_dir = SDM_DIR, ga_runs = ga_runs_ens, keep_fitness_quantile = ENS_PROP, land_mask = land_mask,
+  lon_breaks = lon_breaks, lat_breaks = lat_breaks, max_folders = N_CAND, plots_dir = file.path(PLOTS, "residuals"),
+  value_col = "residual_std", color_limit = 3, png_file = "residuals_fitted_maps_standardised.png")
 resid_fitted_maps_7 <- plot_spatial_residuals_fitted_maps(      # same, one facet per stanza with fitted spatial data (gag 2, 3, 4, 5+; red grouper 3, 4, 5+)
-  raster_dir = MAXN_DIR, sdm_dir = SDM_DIR, ga_runs = ga_runs, keep_fitness_quantile = ENS_PROP, land_mask = land_mask,
+  raster_dir = MAXN_DIR, sdm_dir = SDM_DIR, ga_runs = ga_runs_ens, keep_fitness_quantile = ENS_PROP, land_mask = land_mask,
   lon_breaks = lon_breaks, lat_breaks = lat_breaks, max_folders = N_CAND, plots_dir = file.path(PLOTS, "residuals"),
   by_stanza = TRUE, ncol = 4, width = 15, height = 8, base_size = 13, title_size = 17, barheight = 3, barwidth = 0.55, png_file = "residuals_fitted_maps_by_stanza.png")
+# the same four maps with measures that keep the size of the error (not divided by each map's own SD):
+#   log2 ratio = log2(observed / prediction), symmetric over- and underprediction, like the cross-entropy of the objective
+resid_fitted_maps_log <- plot_spatial_residuals_fitted_maps(
+  raster_dir = MAXN_DIR, sdm_dir = SDM_DIR, ga_runs = ga_runs_ens, keep_fitness_quantile = ENS_PROP, land_mask = land_mask,
+  lon_breaks = lon_breaks, lat_breaks = lat_breaks, max_folders = N_CAND, plots_dir = file.path(PLOTS, "residuals"),
+  value_col = "log_ratio", color_limit = 3, png_file = "residuals_fitted_maps_log_ratio.png")
+}
 
 ## ---- 6. RESPONSE FUNCTIONS ---------------------------------------------------------------------
 if(EXTRA_PLOTS){

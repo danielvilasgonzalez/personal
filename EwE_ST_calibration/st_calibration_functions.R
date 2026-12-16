@@ -855,7 +855,7 @@ plot_obs_vs_pred <- function(obs,
       pred_cols_lbl <- if(!is.null(label_ref)) group_names_lookup(label_ref, pool_codes) else
         paste0("pool_", pool_codes)
       region_lbl <- if(identical(region_codes, 0L))
-        "domain avg" else paste0("Region ", paste(region_codes, collapse = "+"))
+        "WFS" else paste0("Region ", paste(region_codes, collapse = "+"))
       group_label <- paste0(var, ": ", paste(pred_cols_lbl, collapse = " + "),
                             "  (", region_lbl, ")")
       
@@ -1702,8 +1702,12 @@ compare_best_vs_ensemble_mean <- function(ga_runs, vars = c("Biomass", "Catch", 
 }
 # One panel border for every figure: grey20, 0.55 pt, the look of theme_bw(base_size = 12) (the GA-convergence NLL panels).
 # theme_bw() scales the border with base_size, so figures with different text sizes got different borders; this wrapper fixes it.
-.panel_border <- function() ggplot2::element_rect(colour = "grey20", fill = NA, linewidth = 0.55)
-.theme_bw <- function(...) ggplot2::theme_bw(...) + ggplot2::theme(panel.border = .panel_border())
+# the border grows with the text of the figure (0.55 pt at base_size 12 = the GA-convergence panels; base_size 36 -> 1.65 pt) so that big and small figures look alike
+# y-axis labels in scientific notation with a fixed width (1.5E+05, 0.0E+00), so every panel has the same label length
+.sci_label <- function(x){ out <- formatC(x, format = "E", digits = 1); out[!is.finite(x)] <- NA_character_; out }
+
+.panel_border <- function(base_size = 12) ggplot2::element_rect(colour = "grey20", fill = NA, linewidth = 0.55 * max(1, base_size / 12))
+.theme_bw <- function(..., base_size = 11) ggplot2::theme_bw(..., base_size = base_size) + ggplot2::theme(panel.border = .panel_border(base_size))
 .nll_scale <- function(limits, palette = "magma", aes = c("colour", "fill"), guide = "none"){
   aes <- match.arg(aes)
   # low NLL (good) = light end, high NLL = dark; the light end is capped (end = 0.85) so the
@@ -1735,7 +1739,7 @@ compare_best_vs_ensemble_mean <- function(ga_runs, vars = c("Biomass", "Catch", 
     .theme_bw(base_size = base_size) +
     ggplot2::theme(
       panel.grid = ggplot2::element_blank(),
-      panel.border = ggplot2::element_rect(colour = border_colour, fill = NA, linewidth = 0.55),   # contour = same as the panels
+      panel.border = ggplot2::element_rect(colour = border_colour, fill = NA, linewidth = 0.55 * max(1, base_size / 12)),   # contour = same as the panels
       plot.title = ggplot2::element_text(size = title_size, face = "bold", hjust = 0,
                                          margin = ggplot2::margin(0, 0, 4, 0)),
       # invisible placeholders that reserve exactly the same height as the panels' x axis
@@ -1820,6 +1824,7 @@ plot_ga_ensemble_faceted <- function(obs = NULL,
                                      show_mean             = FALSE,  # TRUE: draw the ensemble mean (equal weights unless ens_mode = "aic")
                                      file_suffix           = "",
                                      file_tag              = NULL,   # name used in the file name in place of ens_mode (e.g. "all", "filtered")
+                                     use_ens_weight        = FALSE,  # TRUE: the ensemble mean uses the `ens_weight` column of ga_runs (e.g. improvement over the baseline) even when ens_mode is not "aic"
                                      text_scale            = 1,     # multiplies every text size (panel titles, axes, in-panel legend, bottom legend, NLL bar)
                                      combine_species       = FALSE, # TRUE: all matched species in ONE figure per variable (e.g. gag + red grouper biomass together)
                                      plots_dir             = "plots",
@@ -2043,7 +2048,7 @@ plot_ga_ensemble_faceted <- function(obs = NULL,
         # have no weights at all). This is a genuine weighted average of the ensemble's
         # predicted values, not just a plain subset of individual lines.
         sub_wmean <- NULL
-        if(ens_mode == "aic" && "weight" %in% names(sub_pred) && !all(is.na(sub_pred$weight))){
+        if((ens_mode == "aic" || use_ens_weight) && "weight" %in% names(sub_pred) && !all(is.na(sub_pred$weight))){
           wm_dt <- data.table::as.data.table(sub_pred)
           sub_wmean <- as.data.frame(wm_dt[, .(value = stats::weighted.mean(value, weight, na.rm = TRUE)),
                                            by = year])
@@ -2117,8 +2122,7 @@ plot_ga_ensemble_faceted <- function(obs = NULL,
           (if(show_candidates) .nll_scale(fitness_limits, palette) else NULL) +
           ggplot2::scale_x_continuous(expand = c(0, 0)) +
           ggplot2::scale_y_continuous(expand = c(0, 0),
-                                      labels = function(x){ d <- ydig_env$d      # same number of decimals in every panel of the figure (set below, before drawing)
-                                        if(is.null(d)) format(x, scientific = FALSE, trim = TRUE) else formatC(x, format = "f", digits = d) }) +
+                                      labels = .sci_label) +
           # coord_cartesian(), not scale_y_continuous(limits=) -- the latter DROPS any
           # point outside the range entirely, which is why several ensemble candidate
           # lines were missing from the plot (their values extended beyond the
@@ -2178,7 +2182,7 @@ plot_ga_ensemble_faceted <- function(obs = NULL,
       ref_line_labels <- c(ref_line_labels, "Best model")
       ref_line_colors <- c(ref_line_colors, "Best model" = "#20B2AA")
       ref_line_linetypes <- c(ref_line_linetypes, "Best model" = "22")
-      if(ens_mode == "aic" || show_mean){
+      if(ens_mode == "aic" || use_ens_weight || show_mean){
         mean_lab <- if(ens_mode == "aic") "Ensemble mean" else "Ensemble mean"
         ref_line_labels <- c(ref_line_labels, mean_lab)
         ref_line_colors <- c(ref_line_colors, stats::setNames("grey30", mean_lab))
@@ -3062,13 +3066,16 @@ compute_spatial_residuals <- function(obs_raster, pred_mean_df){
   m$residual <- m$obs_scaled - m$value_pred
   sd_r <- stats::sd(m$residual, na.rm = TRUE)
   m$residual_std <- if(is.finite(sd_r) && sd_r > 0) m$residual / sd_r else NA_real_
+  m$residual_rel <- if(is.finite(mp) && mp > 0) m$residual / mp else NA_real_                 # difference in units of the mean predicted density (keeps the size of the error; same scale for every map)
+  eps <- if(is.finite(mp) && mp > 0) 0.05 * mp else 1e-12                                       # small offset so cells with a (near) zero value do not give infinite ratios
+  m$log_ratio <- log2((pmax(m$obs_scaled, 0) + eps) / (pmax(m$value_pred, 0) + eps))           # > 0 underprediction, < 0 overprediction; relative, like the cross-entropy of the objective
   
   message("compute_spatial_residuals(): ", nrow(m), " cell(s) with both observed and ",
           "predicted data (q-rescale factor = ", signif(q, 4), ").")
   
   data.frame(row = m$row, col = m$col, lat = m$lat, lon = m$lon,
              obs = m$value_obs, obs_scaled = m$obs_scaled, pred = m$value_pred,
-             residual = m$residual, residual_std = m$residual_std)
+             residual = m$residual, residual_std = m$residual_std, residual_rel = m$residual_rel, log_ratio = m$log_ratio)
 }
 
 
@@ -3116,7 +3123,7 @@ compute_spatial_residuals <- function(obs_raster, pred_mean_df){
 #'   See plot_ecospace_map()'s equivalent parameter for the full explanation.
 #' @return A ggplot object.
 #' @export
-plot_spatial_residuals <- function(residual_df, title = "", value_col = c("residual_std", "residual"),
+plot_spatial_residuals <- function(residual_df, title = "", value_col = c("residual_std", "residual", "residual_rel", "log_ratio"),
                                    show_land = TRUE, land_mask = NULL,
                                    depth_grid = NULL, depth_threshold = 500,
                                    show_x_axis = TRUE, show_y_axis = TRUE,
@@ -3166,7 +3173,7 @@ plot_spatial_residuals <- function(residual_df, title = "", value_col = c("resid
   }
   
   p <- p +
-    ggplot2::scale_fill_gradient2(name = if(value_col == "residual_std") "Std.\nresidual" else "Residual",
+    ggplot2::scale_fill_gradient2(name = switch(value_col, residual_std = "Std.\nresidual", residual_rel = "Relative\nresidual", log_ratio = "log2\nratio", "Residual"),
                                   low = "#B2182B", mid = "white", high = "#2166AC",
                                   midpoint = 0, limits = c(-lims, lims), na.value = "grey90",
                                   oob = scales::squish, guide = fill_guide) +
@@ -4301,7 +4308,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
     if(nlevels(sub_obs$series) > 0)
       pp <- pp + ggplot2::scale_shape_manual(values = rep(0:25, length.out = nlevels(sub_obs$series)))
     pp <- pp + ggplot2::labs(title = lbl, x = "Year", y = "Biomass (t)", shape = "Observed")
-    pp <- pp + ggplot2::scale_y_continuous(limits = c(0, NA), expand = ggplot2::expansion(mult = c(0, 0.05)))   # every region panel starts at 0 at the bottom of the frame
+    pp <- pp + ggplot2::scale_y_continuous(limits = c(0, NA), expand = ggplot2::expansion(mult = c(0, 0.05)), labels = .sci_label)   # every region panel starts at 0 at the bottom of the frame
     pp <- pp + ggplot2::scale_x_continuous(expand = c(0, 0))   # x runs exactly from the first to the last year, same in every region panel
     pp <- pp + .theme_bw(base_size = base_size)
     pp <- pp + ggplot2::theme(plot.title = ggplot2::element_text(size = base_size * 1.05, face = "bold",
@@ -4326,7 +4333,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
       legend.position.inside = c(0.02, 0.98),
       legend.justification.inside = c(0, 1),
       legend.key.size = grid::unit(if(base_size < 20) 0.3 else 0.5, "cm"),
-      legend.text = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.7 else 0.55)),
+      legend.text = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.7 else 0.8)),
       legend.background = ggplot2::element_rect(fill = scales::alpha("white", 0.65), colour = NA),
       legend.margin = ggplot2::margin(1, 2, 1, 2)
     )
@@ -4353,11 +4360,11 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
     # reduced from the previous 2.0cm/base_size*2/base_size*2.1 (too large) -- still
     # clearly the most prominent legend in the figure, just not overwhelming
     legend.key.size = grid::unit(if(base_size < 20) 0.3 else 1.0, "cm"),
-    legend.text = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.8 else 1.15)),
-    legend.title = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.9 else 1.25)),
+    legend.text = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.8 else 1.35)),
+    legend.title = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.9 else 1.5)),
     # explicit larger axis text -- was relying on theme_bw()'s default (base_size*0.8),
     # which read too small for the map's lon/lat tick labels
-    axis.text = ggplot2::element_text(size = base_size * 0.9, color = "black"),
+    axis.text = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.9 else 1.05), color = "black"),
     axis.title = ggplot2::element_text(size = base_size, face = "bold"),
     plot.title = ggplot2::element_text(face = "bold", margin = ggplot2::margin(b = 4)),
     panel.grid.minor = ggplot2::element_blank(),
@@ -4390,7 +4397,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
       pp_domain <- .build_domain_wide_panel(domain_data, init_run_dir, base_size,
                                             show_ensemble = show_ensemble)
       pp_domain <- pp_domain + ggplot2::theme(plot.margin = ggplot2::margin(2, 2, 2, 2), aspect.ratio = 1)
-      pp_domain <- pp_domain + ggplot2::scale_y_continuous(limits = c(0, NA), expand = ggplot2::expansion(mult = c(0, 0.05)))   # same 0 baseline as the region panels
+      pp_domain <- pp_domain + ggplot2::scale_y_continuous(limits = c(0, NA), expand = ggplot2::expansion(mult = c(0, 0.05)), labels = .sci_label)   # same 0 baseline as the region panels
       pp_domain <- pp_domain + ggplot2::scale_x_continuous(expand = c(0, 0))
       ordered_panels <- c(ordered_panels, list("WFS" = pp_domain))
     }
@@ -4434,7 +4441,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
   if(!is.null(print_width) && use_lines && n_panels == 6) {
     bar_w <- 0.1
     bar <- .nll_bar_plot(fit_lim, palette, base_size = base_size, title_size = base_size * 1.05, axis_title_size = base_size,
-                         axis_text_size = base_size * 0.8, border_colour = "black")
+                         axis_text_size = base_size * 0.8, border_colour = "grey20")
     leg1 <- .ref_line_legend(base_size = base_size * 0.8, key_cm = 0.8, has_baseline = !is.null(init_run_dir), models = FALSE, nrow = 3,
                              mean_label = if(!is.null(ga_runs) && "ens_weight" %in% names(ga_runs)) "Ensemble mean" else "Ensemble mean", line_lw = 0.85 * base_size / 10)
     lab_nm <- stats::setNames(as.character(region_attributes$NAME), as.character(region_attributes$ID))
@@ -4463,12 +4470,12 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
     # NLL colorbar = a real panel in a 6th column spanning both rows, built with the same
     # title/axis rows as the time-series panels so its box lines up with theirs
     bar <- .nll_bar_plot(fit_lim, palette, base_size = base_size,
-                         title_size = base_size * 1.05, axis_title_size = base_size,
-                         axis_text_size = base_size * 0.8, border_colour = "grey20")   # same contour as the panels (grey20, 0.55 pt)
+                         title_size = base_size * 1.3, axis_title_size = base_size * 1.1,
+                         axis_text_size = base_size * 1.0, border_colour = "grey20")   # same contour as the panels (grey20, 0.55 pt); larger text for the A4 page
     design <- c(design, patchwork::area(1, 6, 2, 6))
     combined <- patchwork::wrap_plots(c(list(map_panel), ordered_panels[seq_len(min(n_panels, 6))], list(bar)),
                                       design = design, widths = c(1, 1, 1, 1, 1, bar_w))
-    leg <- .ref_line_legend(base_size = base_size * 0.85, key_cm = 2.6, has_baseline = !is.null(init_run_dir),
+    leg <- .ref_line_legend(base_size = base_size * 1.1, key_cm = 2.6, has_baseline = !is.null(init_run_dir),
                             models = FALSE, mean_label = if(!is.null(ga_runs) && "ens_weight" %in% names(ga_runs)) "Ensemble mean" else "Ensemble mean", line_lw = 0.85 * base_size / 10)
     if(!is.null(leg))
       combined <- (combined / leg) + patchwork::plot_layout(heights = c(1, 0.06))
@@ -4683,7 +4690,7 @@ plot_region_timeseries_grid <- function(run_dir = NULL, init_run_dir = NULL, gro
     legend.position.inside = c(0.02, 0.98),
     legend.justification.inside = c(0, 1),
     legend.key.size = grid::unit(if(base_size < 20) 0.3 else 0.5, "cm"),
-    legend.text = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.7 else 0.55)),
+    legend.text = ggplot2::element_text(size = base_size * (if(base_size < 20) 0.7 else 0.8)),
     legend.background = ggplot2::element_rect(fill = scales::alpha("white", 0.65), colour = NA),
     legend.margin = ggplot2::margin(1, 2, 1, 2)
   )
@@ -5451,6 +5458,8 @@ plot_ecospace_map <- function(map_summary, title = "", value_lab = "Value", log_
         scales::pretty_breaks(n = 5)
       else
         ggplot2::waiver(),
+      labels = function(x){ ax <- abs(x[is.finite(x) & x != 0])      # very small or very large values in scientific notation (1.5E-03), the others as plain numbers
+        if(length(ax) > 0 && (min(ax) < 0.01 || max(ax) >= 1e4)) formatC(x, format = "E", digits = 1) else format(x, trim = TRUE) },
       guide = fill_guide
     ) +
     ggplot2::scale_x_continuous(
@@ -5651,7 +5660,8 @@ plot_ecospace_ensemble_maps_paired <- function(map_root_dir,
                                                barheight        = 2.8,
                                                barwidth         = 0.45,
                                                plots_dir        = "plots",
-                                               width = NULL, height = NULL, dpi = 150){
+                                               width = NULL, height = NULL, dpi = 150,
+                                               file_tag = NULL, map_base_size = 11, title_size = 16){   # file_tag replaces ens_mode in the file name; map_base_size / title_size: text size of the maps and of the stanza titles
   
   if(!requireNamespace("ggplot2", quietly = TRUE))
     stop("Package 'ggplot2' is required. Install it with install.packages('ggplot2').")
@@ -5897,7 +5907,8 @@ plot_ecospace_ensemble_maps_paired <- function(map_root_dir,
           inside_legend = TRUE,
           barheight = barheight,
           barwidth = barwidth,
-          fixed_aspect = FALSE
+          fixed_aspect = FALSE,
+          base_size = map_base_size
         )
         
         # ------------------------------------------------------------
@@ -5916,7 +5927,7 @@ plot_ecospace_ensemble_maps_paired <- function(map_root_dir,
               "npc"
             ),
             gp = grid::gpar(
-              fontsize = 16,
+              fontsize = title_size,
               fontface = "bold"
             )
           ),
@@ -6213,7 +6224,7 @@ plot_ecospace_ensemble_maps_paired <- function(map_root_dir,
           "_",
           safe_name(sp),
           "_",
-          ens_mode,
+          if(is.null(file_tag)) ens_mode else file_tag,
           ".png"
         )
       )
@@ -10112,7 +10123,7 @@ add_uncalibrated_params <- function(tested_tbl, catalog, gapop_init, gapop_final
 # PDF device for ggsave(): cairo_pdf when the cairo library loads (needs XQuartz on a Mac that does not have it), otherwise the base pdf device
 pdf_device <- function(){
   # the file must really be written: when the cairo library fails to load, cairo_pdf() only warns and dev.off() would then close an unrelated open device (e.g. the RStudio plot window)
-  ok <- isTRUE(unname(grDevices::capabilities("cairo"))) && tryCatch({ f <- tempfile(fileext = ".pdf"); n0 <- length(grDevices::dev.list())
+  ok <- isTRUE(unname(capabilities("cairo"))) && tryCatch({ f <- tempfile(fileext = ".pdf"); n0 <- length(grDevices::dev.list())
                  suppressWarnings(grDevices::cairo_pdf(f)); good <- length(grDevices::dev.list()) > n0 && file.exists(f); if(length(grDevices::dev.list()) > n0) grDevices::dev.off(); unlink(f); good },
                  error = function(e) FALSE)
   if(ok) grDevices::cairo_pdf else function(file, width, height, ...) grDevices::pdf(file, width = width, height = height, useDingbats = FALSE)
@@ -10128,7 +10139,7 @@ plot_spatial_residuals_fitted_maps <- function(raster_dir, ga_runs, keep_fitness
                                                            list(label = "Gag 5+",           raster = "gag-5-_",    sdm = "_est_mod9_",      stanzas = "gag 5+"),
                                                            list(label = "Red grouper 3-4",  raster = "red-grouper-3-4_", sdm = "_est_mod13-14_", stanzas = c("red grouper 3", "red grouper 4")),
                                                            list(label = "Red grouper 5+",   raster = "red-grouper-5-_",  sdm = "_est_mod15_",    stanzas = "red grouper 5+")),
-                                               max_folders = 400, by_stanza = FALSE, color_limit = 3, base_size = 18, title_size = 24, barheight = 4.2, barwidth = 0.75,
+                                               max_folders = 400, by_stanza = FALSE, color_limit = 3, value_col = "residual_std", base_size = 18, title_size = 24, barheight = 4.2, barwidth = 0.75,
                                                plots_dir = "plots", png_file = "residuals_fitted_maps_gag_red_grouper.png",
                                                ncol = 2, width = 11.5, height = 11.5, dpi = 300){
   valid <- ga_runs[ga_runs$exists, , drop = FALSE]
@@ -10175,7 +10186,7 @@ plot_spatial_residuals_fitted_maps <- function(raster_dir, ga_runs, keep_fitness
                                  show_x_axis = (i > n - ncol), show_y_axis = (cp == 1),
                                  lon_breaks = lon_breaks, lat_breaks = lat_breaks,
                                  barheight = barheight, barwidth = barwidth, inside_legend = TRUE,
-                                 base_size = base_size, fixed_aspect = FALSE, color_limit = color_limit)
+                                 base_size = base_size, fixed_aspect = FALSE, color_limit = color_limit, value_col = value_col)
     tg <- patchwork::wrap_elements(grid::textGrob(panels[[i]]$label, x = grid::unit(0.5, "npc"), y = grid::unit(0.4, "npc"),
                                                   gp = grid::gpar(fontsize = title_size, fontface = "bold")), clip = FALSE)
     ps[[i]] <- (tg / pn) + patchwork::plot_layout(heights = c(0.09, 1)) & ggplot2::theme(plot.margin = ggplot2::margin(2, 4, 2, 4))
